@@ -31,6 +31,18 @@ impl Clipboard {
 
     /// Clear the clipboard.
     pub fn clear(&mut self) -> Result<()>;
+
+    /// Read plain text directly from the system clipboard without creating a
+    /// long-lived [`Clipboard`] component or change watcher.
+    pub async fn get_text() -> Result<Option<String>> {
+        sys::Clipboard::get_text().await
+    }
+
+    /// Write plain text directly to the system clipboard without creating a
+    /// long-lived [`Clipboard`] component or change watcher.
+    pub async fn set_text(text: impl AsRef<str>) -> Result<()> {
+        sys::Clipboard::set_text(text.as_ref()).await
+    }
 }
 
 /// Events of [`Clipboard`].

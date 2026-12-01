@@ -19,7 +19,7 @@ use windows_sys::Win32::{
         },
     },
 };
-use winio_primitive::{Font, Size};
+use winio_primitive::{Font, FontWeight, Size};
 use winio_ui_windows_common::syscall;
 
 use super::dpi::{DpiAware, get_dpi_for_window};
@@ -186,7 +186,7 @@ pub(crate) fn font_to_hfont(hwnd: HWND, font: &Font, underline: bool) -> Result<
     let dpi = get_dpi_for_window(hwnd);
     create_font(dpi, |f| {
         f.lfHeight = -(font.size.to_device(dpi) as i32);
-        f.lfWeight = if font.bold { 700 } else { 400 };
+        f.lfWeight = font.effective_weight().numeric() as i32;
         f.lfItalic = font.italic as u8;
         if underline {
             f.lfUnderline = 1;
@@ -209,11 +209,17 @@ pub(crate) fn hfont_to_font(hwnd: HWND, hfont: HFONT) -> Result<Font> {
     let lf = unsafe { lf.assume_init() };
     let dpi = get_dpi_for_window(hwnd);
     let family = unsafe { U16CStr::from_ptr_str(lf.lfFaceName.as_ptr()) }.to_string_lossy();
+    let weight = if lf.lfWeight > 0 {
+        FontWeight::from_numeric(lf.lfWeight as u16)
+    } else {
+        FontWeight::Normal
+    };
     Ok(Font {
         family,
         size: (lf.lfHeight.abs() as f64).to_logical(dpi),
-        bold: lf.lfWeight >= 600,
+        bold: weight.is_bold(),
         italic: lf.lfItalic != 0,
+        weight: Some(weight),
     })
 }
 

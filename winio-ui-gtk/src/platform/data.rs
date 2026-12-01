@@ -67,6 +67,10 @@ impl Entry {
                 DataFormat::Image => gdk::Texture::from_bytes(&Bytes::from_owned(bytes))
                     .map(|texture| DataEntry::Image(Image::from_texture(texture)))
                     .map_err(|_| Error::NotSupported),
+                DataFormat::Custom => Ok(DataEntry::Custom {
+                    mime: self.mime.to_string(),
+                    bytes,
+                }),
                 DataFormat::Unknown => Ok(DataEntry::Unknown(bytes)),
             },
         }
@@ -174,6 +178,10 @@ impl Data {
                 });
                 Ok(())
             }
+            DataEntry::Custom { mime, bytes } => {
+                let parsed = mime.parse::<Mime>().map_err(|_| Error::NotSupported)?;
+                self.insert_bytes(parsed, bytes)
+            }
             DataEntry::Unknown(bytes) => {
                 self.insert_bytes(parse_mime("application/vnd.winio.unknown"), bytes)
             }
@@ -244,8 +252,10 @@ fn format_of(mime: &Mime) -> DataFormat {
         DataFormat::Path
     } else if mime.type_() == mime::IMAGE {
         DataFormat::Image
-    } else {
+    } else if mime.essence_str() == "application/vnd.winio.unknown" {
         DataFormat::Unknown
+    } else {
+        DataFormat::Custom
     }
 }
 

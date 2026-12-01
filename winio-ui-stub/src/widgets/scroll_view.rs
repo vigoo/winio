@@ -1,6 +1,6 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{Measurement, Point, Rect, Size};
 
 use crate::{Result, Widget, not_impl};
 
@@ -48,6 +48,22 @@ impl ScrollView {
     }
 
     pub fn set_vscroll(&mut self, _v: bool) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn scroll_pos(&self) -> Result<Point> {
+        not_impl()
+    }
+
+    pub fn set_scroll_pos(&mut self, _pos: Point) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn scroll_to_rect(&mut self, _rect: Rect) -> Result<()> {
+        not_impl()
+    }
+
+    pub async fn wait_scroll(&self) {
         not_impl()
     }
 

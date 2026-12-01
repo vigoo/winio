@@ -64,6 +64,22 @@ impl Clipboard {
         })
     }
 
+    pub async fn get_text() -> Result<Option<String>> {
+        let display = gdk::Display::default().ok_or(Error::NullPointer)?;
+        let clipboard = display.clipboard();
+        match clipboard.read_text_future().await {
+            Ok(text) => Ok(text.map(|s| s.to_string())),
+            Err(_) => Ok(None),
+        }
+    }
+
+    pub async fn set_text(text: &str) -> Result<()> {
+        let display = gdk::Display::default().ok_or(Error::NullPointer)?;
+        let clipboard = display.clipboard();
+        clipboard.set_text(text);
+        Ok(())
+    }
+
     pub async fn wait_change(&self) {
         self.inner.on_changed.wait().await
     }

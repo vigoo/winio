@@ -2,8 +2,8 @@ use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
 use winio_handle::BorrowedContainer;
 use winio_primitive::{
-    Failable, Font, Fontable, HAlign, Layoutable, Measurement, Point, Rect, Size, TextWidget,
-    ToolTip, Visible,
+    Color, Failable, Font, Fontable, HAlign, Layoutable, Measurement, Point, Rect, Size,
+    TextTrimming, TextWidget, ToolTip, Visible,
 };
 
 use crate::{
@@ -11,7 +11,8 @@ use crate::{
     sys::{Error, Result},
 };
 
-/// A single line of read-only text.
+/// A read-only text label supporting alignment, trimming, word wrapping, custom
+/// fonts, and optional foreground text color.
 #[derive(Debug)]
 pub struct Label {
     widget: sys::Label,
@@ -49,6 +50,42 @@ impl Label {
 
     /// Set the horizontal alignment.
     pub fn set_halign(&mut self, align: HAlign) -> Result<()>;
+
+    /// Text trimming mode for single-line overflowing text.
+    pub fn trimming(&self) -> Result<TextTrimming>;
+
+    /// Set the text trimming mode for single-line overflowing text.
+    ///
+    /// ## Platform specific
+    /// * Win32: Applies `SS_ENDELLIPSIS` when [`TextTrimming::EndEllipsis`] is
+    ///   set and word wrapping is disabled.
+    /// * Qt: Elides overflowing single-line text with `Qt::ElideRight`.
+    /// * GTK: Sets `Pango::EllipsizeMode::End`.
+    /// * AppKit: Sets `NSLineBreakMode::ByTruncatingTail`.
+    /// * WinUI: Returns `E_NOTIMPL` for [`TextTrimming::EndEllipsis`] until
+    ///   `winio-winui3` binds `Microsoft.UI.Xaml.TextTrimming`.
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()>;
+
+    /// Whether the label wraps text across multiple lines.
+    pub fn word_wrap(&self) -> Result<bool>;
+
+    /// Set whether the label wraps text across multiple lines.
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()>;
+
+    /// Optional explicit foreground text color, or `None` for the system
+    /// default label color.
+    pub fn text_color(&self) -> Result<Option<Color>>;
+
+    /// Set an explicit foreground text color, or pass `None` to restore the
+    /// system theme default.
+    ///
+    /// ## Platform specific
+    /// * Win32: Uses `COLORREF` (`SetTextColor`), so the alpha channel is
+    ///   ignored.
+    /// * WinUI: Restores the foreground brush captured before the first custom
+    ///   color when reset to `None` (`DependencyObject::ClearValue` is not yet
+    ///   bound in `winio-winui3`).
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()>;
 
     /// If the label background is transparent.
     #[cfg(win32)]
@@ -98,6 +135,12 @@ pub enum LabelMessage {
     SetText(String),
     /// Set the halign.
     SetHAlign(HAlign),
+    /// Set the text trimming mode.
+    SetTrimming(TextTrimming),
+    /// Set word wrapping.
+    SetWordWrap(bool),
+    /// Set the optional foreground text color (`None` restores theme default).
+    SetTextColor(Option<Color>),
     /// Set the font.
     SetFont(Font),
     /// Set the transparent state.
@@ -140,6 +183,18 @@ impl Component for Label {
             }
             LabelMessage::SetHAlign(halign) => {
                 self.set_halign(halign)?;
+                Ok(true)
+            }
+            LabelMessage::SetTrimming(trimming) => {
+                self.set_trimming(trimming)?;
+                Ok(true)
+            }
+            LabelMessage::SetWordWrap(wrap) => {
+                self.set_word_wrap(wrap)?;
+                Ok(true)
+            }
+            LabelMessage::SetTextColor(color) => {
+                self.set_text_color(color)?;
                 Ok(true)
             }
             LabelMessage::SetFont(font) => {

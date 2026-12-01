@@ -72,6 +72,10 @@ impl Data {
                         self.push_path(path)?;
                     }
                 }
+                DataEntry::Custom { mime, bytes } => self.entries.push(Entry {
+                    uti: NSString::from_str(&mime),
+                    value: Value::Data(NSData::with_bytes(&bytes)),
+                }),
                 DataEntry::Unknown(bytes) => self.entries.push(Entry::new(
                     unknown_uti(),
                     Value::Data(NSData::with_bytes(&bytes)),

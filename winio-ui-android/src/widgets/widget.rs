@@ -7,7 +7,7 @@ use jni::{
     refs::{Global, Reference},
 };
 use winio_handle::{AsContainer, AsWidget, BorrowedContainer, BorrowedWidget};
-use winio_primitive::{Font, Measurement, Point, Size};
+use winio_primitive::{Font, FontWeight, Measurement, Point, Size};
 
 use crate::{
     Result,
@@ -44,11 +44,17 @@ pub(crate) fn text_view_to_font(
         let family = unsafe { JString::from_raw(env, family.into_raw()) };
         family.try_to_string(env)?
     };
+    let bold = typeface.is_bold(env)?;
     Ok(Font {
         family,
         size: px as f64 / metrics.scaled_density(env)? as f64,
-        bold: typeface.is_bold(env)?,
+        bold,
         italic: typeface.is_italic(env)?,
+        weight: Some(if bold {
+            FontWeight::Bold
+        } else {
+            FontWeight::Normal
+        }),
     })
 }
 
@@ -59,7 +65,7 @@ pub(crate) fn font_to_text_view(
     font: &Font,
 ) -> Result<()> {
     let mut style = typeface::NORMAL;
-    if font.bold {
+    if font.effective_weight().is_bold() {
         style |= typeface::BOLD;
     }
     if font.italic {

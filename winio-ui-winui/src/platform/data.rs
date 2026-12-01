@@ -47,6 +47,11 @@ impl Data {
             }
             DataEntry::Path(path) => self.insert_paths([path.clone()]).await?,
             DataEntry::Paths(paths) => self.insert_paths(paths.clone()).await?,
+            DataEntry::Custom { mime, bytes } => {
+                let reference = stream_reference(bytes).await?;
+                self.package
+                    .SetData(&HSTRING::from(mime.as_str()), &reference)?;
+            }
             DataEntry::Unknown(bytes) => {
                 let reference = stream_reference(bytes).await?;
                 self.package.SetData(UNKNOWN_FORMAT, &reference)?;
@@ -160,7 +165,8 @@ fn format_of(name: &str) -> DataFormat {
         "HTML Format" => DataFormat::Html,
         "Bitmap" => DataFormat::Image,
         "StorageItems" | "FileDrop" => DataFormat::Path,
-        _ => DataFormat::Unknown,
+        "application/vnd.winio.unknown" => DataFormat::Unknown,
+        _ => DataFormat::Custom,
     }
 }
 
@@ -211,7 +217,8 @@ async fn read_entries(view: &DataPackageView, format: &HSTRING) -> Vec<Result<Da
 }
 
 async fn read_single(view: &DataPackageView, format: &HSTRING) -> Result<DataEntry<Image>> {
-    match format.to_string_lossy().as_str() {
+    let name = format.to_string_lossy();
+    match name.as_str() {
         "Text" => Ok(DataEntry::Text(
             view.GetTextAsync()?.await?.to_string_lossy(),
         )),
@@ -222,10 +229,17 @@ async fn read_single(view: &DataPackageView, format: &HSTRING) -> Result<DataEnt
             ))
         }
         "Bitmap" => read_image(view.GetBitmapAsync()?.await?).await,
-        _ => match view.GetDataAsync(format)?.await {
+        "application/vnd.winio.unknown" => match view.GetDataAsync(format)?.await {
             Ok(value) => Ok(DataEntry::Unknown(
                 read_value(value).await.unwrap_or_default(),
             )),
+            Err(error) => Err(error),
+        },
+        _ => match view.GetDataAsync(format)?.await {
+            Ok(value) => Ok(DataEntry::Custom {
+                mime: name,
+                bytes: read_value(value).await.unwrap_or_default(),
+            }),
             Err(error) => Err(error),
         },
     }

@@ -11,6 +11,8 @@ pub enum DataFormat {
     Image,
     /// A local filesystem path.
     Path,
+    /// A custom application-defined MIME / UTI payload.
+    Custom,
     /// An opaque byte payload.
     Unknown,
 }
@@ -28,6 +30,13 @@ pub enum DataEntry<I> {
     Path(OsString),
     /// Multiple local filesystem paths.
     Paths(Vec<OsString>),
+    /// A custom payload preserving its MIME type or UTI identifier.
+    Custom {
+        /// MIME type (e.g. `"application/x-myapp-item"`) or platform UTI.
+        mime: String,
+        /// Raw payload bytes.
+        bytes: Vec<u8>,
+    },
     /// An opaque byte payload.
     Unknown(Vec<u8>),
 }
@@ -40,6 +49,7 @@ impl<I> DataEntry<I> {
             Self::Html(_) => DataFormat::Html,
             Self::Image(_) => DataFormat::Image,
             Self::Path(_) | Self::Paths(_) => DataFormat::Path,
+            Self::Custom { .. } => DataFormat::Custom,
             Self::Unknown(_) => DataFormat::Unknown,
         }
     }
@@ -55,6 +65,7 @@ impl<I> DataEntry<I> {
             Self::Image(image) => f(image).map(DataEntry::Image),
             Self::Path(path) => Ok(DataEntry::Path(path)),
             Self::Paths(paths) => Ok(DataEntry::Paths(paths)),
+            Self::Custom { mime, bytes } => Ok(DataEntry::Custom { mime, bytes }),
             Self::Unknown(bytes) => Ok(DataEntry::Unknown(bytes)),
         }
     }
@@ -67,7 +78,30 @@ impl<I> DataEntry<I> {
             Self::Image(image) => DataEntry::Image(f(image)),
             Self::Path(path) => DataEntry::Path(path),
             Self::Paths(paths) => DataEntry::Paths(paths),
+            Self::Custom { mime, bytes } => DataEntry::Custom { mime, bytes },
             Self::Unknown(bytes) => DataEntry::Unknown(bytes),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_entry_preserves_mime_and_format() {
+        let entry: DataEntry<()> = DataEntry::Custom {
+            mime: "application/x-rekesz-album".into(),
+            bytes: vec![1, 2, 3],
+        };
+        assert_eq!(entry.format(), DataFormat::Custom);
+        let mapped = entry.map_image(|_| 42usize);
+        match mapped {
+            DataEntry::Custom { mime, bytes } => {
+                assert_eq!(mime, "application/x-rekesz-album");
+                assert_eq!(bytes, vec![1, 2, 3]);
+            }
+            _ => panic!("expected Custom entry"),
         }
     }
 }

@@ -31,7 +31,9 @@ use windows::Win32::{
         },
         DirectWrite::{
             DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, IDWriteFactory, IDWriteTextLayout,
+            DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_LIGHT, DWRITE_FONT_WEIGHT_MEDIUM,
+            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, IDWriteFactory,
+            IDWriteTextLayout,
         },
         Dxgi::{
             Common::DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
@@ -300,10 +302,12 @@ impl<'a> DrawingContext<'a> {
             let format = self.dwrite.CreateTextFormat(
                 windows_core::PCWSTR::from_raw(f.as_ptr()),
                 None,
-                if font.bold {
-                    DWRITE_FONT_WEIGHT_BOLD
-                } else {
-                    DWRITE_FONT_WEIGHT_NORMAL
+                match font.effective_weight() {
+                    winio_primitive::FontWeight::Light => DWRITE_FONT_WEIGHT_LIGHT,
+                    winio_primitive::FontWeight::Normal => DWRITE_FONT_WEIGHT_NORMAL,
+                    winio_primitive::FontWeight::Medium => DWRITE_FONT_WEIGHT_MEDIUM,
+                    winio_primitive::FontWeight::SemiBold => DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    winio_primitive::FontWeight::Bold => DWRITE_FONT_WEIGHT_BOLD,
                 },
                 if font.italic {
                     DWRITE_FONT_STYLE_ITALIC

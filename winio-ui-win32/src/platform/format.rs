@@ -19,6 +19,7 @@ use crate::platform::data::{Codec, Data, HGlobal, invalid_data};
 
 const HTML_FORMAT_NAME: &U16Str = u16str!("HTML Format");
 const PNG_FORMAT_NAME: &U16Str = u16str!("PNG");
+const UNKNOWN_FORMAT_NAME: &U16Str = u16str!("application/vnd.winio.unknown");
 
 pub(crate) fn format_codec(format: u32) -> Codec {
     if format == CF_UNICODETEXT as u32 {
@@ -51,6 +52,10 @@ pub(crate) fn format_category(format: u32) -> DataFormat {
             DataFormat::Html
         } else if name.as_deref() == Some(PNG_FORMAT_NAME) {
             DataFormat::Image
+        } else if name.as_deref() == Some(UNKNOWN_FORMAT_NAME) {
+            DataFormat::Unknown
+        } else if name.is_some() {
+            DataFormat::Custom
         } else {
             DataFormat::Unknown
         }
@@ -79,17 +84,39 @@ pub(crate) fn copy_clipboard_hglobal(format: u32) -> Result<Option<HGlobal>> {
 
 pub(crate) fn write_clipboard(data: &Data) -> Result<()> {
     let mut written = HashSet::new();
+    let mut png_for_dib = None;
     for entry in data.entries() {
         let format = entry.format();
         if !written.insert(format) {
             continue;
         }
-        let (hglobal, _) = entry.hglobal();
+        let (hglobal, codec) = entry.hglobal();
+        if png_for_dib.is_none()
+            && entry.category() == DataFormat::Image
+            && codec == Codec::Raw
+            && let Ok(guard) = hglobal.lock()
+        {
+            png_for_dib = Some(guard.to_vec());
+        }
         let copy = HGlobal::copy_from(hglobal.raw())?;
         if unsafe { SetClipboardData(format, copy.raw()) }.is_null() {
             return Err(Error::from_thread());
         }
         std::mem::forget(copy);
+    }
+    if !written.contains(&(CF_DIB as u32))
+        && !written.contains(&(CF_DIBV5 as u32))
+        && let Some(png_bytes) = png_for_dib
+        && let Ok(image) = image::load_from_memory(&png_bytes)
+    {
+        let dib_bytes = encode_dib(&image);
+        if !dib_bytes.is_empty() {
+            let copy = HGlobal::from_bytes(&dib_bytes)?;
+            if unsafe { SetClipboardData(CF_DIB as u32, copy.raw()) }.is_null() {
+                return Err(Error::from_thread());
+            }
+            std::mem::forget(copy);
+        }
     }
     Ok(())
 }
@@ -107,6 +134,10 @@ fn format_name(format: u32) -> Option<U16String> {
         unsafe { buf.set_len(len as usize) };
         Some(U16String::from_vec(buf))
     }
+}
+
+pub(crate) fn format_name_string(format: u32) -> Option<String> {
+    format_name(format).map(|s| s.to_string_lossy())
 }
 
 pub(crate) fn register_format(name: &str) -> Result<u32> {
@@ -218,4 +249,52 @@ pub(crate) fn decode_dib(bytes: &[u8]) -> Option<DynamicImage> {
         }
     }
     Some(DynamicImage::ImageRgba8(image))
+}
+
+pub(crate) fn encode_dib(image: &DynamicImage) -> Vec<u8> {
+    let rgba = image.to_rgba8();
+    let width = rgba.width();
+    let height = rgba.height();
+    if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
+        return Vec::new();
+    }
+    let Some(pixel_bytes) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
+        return Vec::new();
+    };
+    let Ok(size_image) = u32::try_from(pixel_bytes) else {
+        return Vec::new();
+    };
+
+    let header = BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: width as i32,
+        biHeight: height as i32,
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        biSizeImage: size_image,
+        biXPelsPerMeter: 0,
+        biYPelsPerMeter: 0,
+        biClrUsed: 0,
+        biClrImportant: 0,
+    };
+
+    let mut out = Vec::with_capacity(size_of::<BITMAPINFOHEADER>() + pixel_bytes);
+    let header_bytes = unsafe {
+        std::slice::from_raw_parts(
+            (&raw const header).cast::<u8>(),
+            size_of::<BITMAPINFOHEADER>(),
+        )
+    };
+    out.extend_from_slice(header_bytes);
+    for y in (0..height).rev() {
+        for x in 0..width {
+            let [r, g, b, a] = rgba.get_pixel(x, y).0;
+            out.extend_from_slice(&[b, g, r, a]);
+        }
+    }
+    out
 }

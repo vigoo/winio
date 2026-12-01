@@ -1,15 +1,27 @@
-use jni::refs::Global;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use jni::{
+    objects::JObject,
+    refs::{Global, LoaderContext},
+};
+use jni_min_helper::DynamicProxy;
+use winio_callback::SyncCallback;
 use winio_handle::{AsContainer, AsWidget, BorrowedWidget};
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{Measurement, Point, Rect, Size, compute_scroll_to_rect};
 
 use crate::{
     BaseWidget, Result, current_activity,
     java::android::{
-        view::ViewGroup as AViewGroup,
+        view::{ViewGroup as AViewGroup, ViewOnScrollChangeListener},
         widget::{
             FrameLayout, HorizontalScrollView as AHorizontalScrollView, ScrollView as AScrollView,
         },
     },
+    platform::dpi::{logical_point, physical_point},
+    runtime::AndroidRuntime,
     vm_exec,
 };
 
@@ -20,6 +32,10 @@ pub struct ScrollView {
     inner_view: BaseWidget<FrameLayout<'static>>,
     enable_vertical: bool,
     enable_horizontal: bool,
+    on_scroll: Arc<SyncCallback>,
+    programmatic: Arc<AtomicBool>,
+    #[allow(dead_code)]
+    scroll_proxy: DynamicProxy,
 }
 
 impl ScrollView {
@@ -29,6 +45,29 @@ impl ScrollView {
             let vertical = AScrollView::new(env, &context)?;
             let horizontal = AHorizontalScrollView::new(env, &context)?;
             let inner_view = FrameLayout::new(env, &context)?;
+            let on_scroll = Arc::new(SyncCallback::new());
+            let programmatic = Arc::new(AtomicBool::new(false));
+            let scroll_proxy = DynamicProxy::build(
+                env,
+                &LoaderContext::None,
+                [ViewOnScrollChangeListener::class_name()],
+                {
+                    let on_scroll = on_scroll.clone();
+                    let programmatic = programmatic.clone();
+                    move |_env, _method, _args| {
+                        if !programmatic.load(Ordering::Relaxed) {
+                            on_scroll.signal::<AndroidRuntime>(());
+                        }
+                        Ok(JObject::null())
+                    }
+                },
+            )?;
+            vertical
+                .as_view()
+                .set_on_scroll_change_listener(env, &scroll_proxy)?;
+            horizontal
+                .as_view()
+                .set_on_scroll_change_listener(env, &scroll_proxy)?;
             vertical.as_view_group().add_view(env, &horizontal)?;
             horizontal.as_view_group().add_view(env, &inner_view)?;
             let vertical = BaseWidget::new_with_env(env, parent.as_container(), vertical)?;
@@ -40,6 +79,9 @@ impl ScrollView {
                 inner_view,
                 enable_vertical: true,
                 enable_horizontal: true,
+                on_scroll,
+                programmatic,
+                scroll_proxy,
             })
         })
     }
@@ -213,6 +255,49 @@ impl ScrollView {
             }
         }
         Ok(())
+    }
+
+    pub fn scroll_pos(&self) -> Result<Point> {
+        let (x, y) = vm_exec(|env| {
+            let x = if self.enable_horizontal {
+                self.horizontal.as_view().get_scroll_x(env)?
+            } else {
+                0
+            };
+            let y = if self.enable_vertical {
+                self.vertical.as_view().get_scroll_y(env)?
+            } else {
+                0
+            };
+            Result::Ok((x as f32, y as f32))
+        })?;
+        logical_point(x, y)
+    }
+
+    pub fn set_scroll_pos(&mut self, pos: Point) -> Result<()> {
+        let (x, y) = physical_point(Point::new(pos.x.max(0.0), pos.y.max(0.0)))?;
+        self.programmatic.store(true, Ordering::Relaxed);
+        let res = vm_exec(|env| {
+            if self.enable_horizontal {
+                self.horizontal.as_view().scroll_to(env, x as i32, 0)?;
+            }
+            if self.enable_vertical {
+                self.vertical.as_view().scroll_to(env, 0, y as i32)?;
+            }
+            Ok(())
+        });
+        self.programmatic.store(false, Ordering::Relaxed);
+        res
+    }
+
+    pub fn scroll_to_rect(&mut self, rect: Rect) -> Result<()> {
+        let viewport = self.size()?;
+        let next = compute_scroll_to_rect(self.scroll_pos()?, viewport, rect);
+        self.set_scroll_pos(next)
+    }
+
+    pub async fn wait_scroll(&self) {
+        self.on_scroll.wait().await;
     }
 
     pub async fn start(&self) -> ! {

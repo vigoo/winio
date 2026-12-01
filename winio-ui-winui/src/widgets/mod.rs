@@ -3,7 +3,9 @@ use windows::{
     UI::Text::{FontStyle, FontWeight},
 };
 use windows_core::{HSTRING, Result};
-use winio_primitive::{ColorTheme, Font, HAlign, Orient, Point, Size, SystemColors};
+use winio_primitive::{
+    ColorTheme, Font, FontWeight as WinioFontWeight, HAlign, Orient, Point, Size, SystemColors,
+};
 pub use winio_ui_windows_common::{Backdrop, FileBox, FileFilter, accent_color, monitor_get_all};
 use winui3::Microsoft::UI::Xaml::{
     Application, Controls as MUXC, Controls::Orientation, Media::FontFamily, TextAlignment,
@@ -11,11 +13,13 @@ use winui3::Microsoft::UI::Xaml::{
 
 /// Read the font of a [`MUXC::TextBlock`].
 pub(crate) fn text_block_to_font(block: &MUXC::TextBlock) -> Result<Font> {
+    let weight = WinioFontWeight::from_numeric(block.FontWeight()?.Weight);
     Ok(Font {
         family: block.FontFamily()?.Source()?.to_string_lossy(),
         size: block.FontSize()?,
-        bold: block.FontWeight()?.Weight >= 600,
+        bold: weight.is_bold(),
         italic: block.FontStyle()? == FontStyle::Italic,
+        weight: Some(weight),
     })
 }
 
@@ -30,7 +34,7 @@ pub(crate) fn font_to_text_block(block: &MUXC::TextBlock, font: &Font) -> Result
         FontStyle::Normal
     })?;
     block.SetFontWeight(FontWeight {
-        Weight: if font.bold { 700 } else { 400 },
+        Weight: font.effective_weight().numeric(),
     })?;
     Ok(())
 }
@@ -155,6 +159,9 @@ pub(crate) use widget::*;
 
 mod button;
 pub use button::*;
+
+mod toggle_button;
+pub use toggle_button::*;
 
 mod menu_button;
 pub use menu_button::*;

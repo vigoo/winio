@@ -40,6 +40,21 @@ impl Clipboard {
         self.sync()
     }
 
+    pub async fn get_text() -> Result<Option<String>> {
+        catch(|| {
+            let pasteboard = UIPasteboard::generalPasteboard();
+            unsafe { pasteboard.string() }.map(|s| crate::from_nsstring(&s))
+        })
+    }
+
+    pub async fn set_text(text: impl AsRef<str>) -> Result<()> {
+        let text = text.as_ref();
+        catch(|| {
+            let pasteboard = UIPasteboard::generalPasteboard();
+            unsafe { pasteboard.setString(Some(&NSString::from_str(text))) };
+        })
+    }
+
     pub async fn wait_change(&self) {
         self.watcher
             .wait_change(|| catch(|| unsafe { self.pasteboard.changeCount() }))

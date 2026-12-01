@@ -1,9 +1,9 @@
 use inherit_methods_macro::inherit_methods;
 use objc2::{MainThreadOnly, rc::Retained};
 use objc2_foundation::NSString;
-use objc2_ui_kit::{NSTextAlignment, UIFont, UILabel};
+use objc2_ui_kit::{NSLineBreakMode, NSTextAlignment, UIColor, UIFont, UILabel};
 use winio_handle::AsContainer;
-use winio_primitive::{Font, HAlign, Measurement, Point, Size};
+use winio_primitive::{Color, Font, HAlign, Measurement, Point, Size, TextTrimming};
 
 use crate::{
     Result, catch,
@@ -14,6 +14,9 @@ use crate::{
 pub struct Label {
     handle: Widget,
     view: Retained<UILabel>,
+    trimming: TextTrimming,
+    word_wrap: bool,
+    text_color: Option<Color>,
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -24,11 +27,34 @@ impl Label {
         catch(|| unsafe {
             let view = UILabel::new(parent.as_ui_kit().mtm());
             view.setNumberOfLines(1);
+            view.setLineBreakMode(NSLineBreakMode::ByClipping);
             let handle = Widget::from_uiview(parent, Retained::cast_unchecked(view.clone()))?;
 
-            Ok(Self { handle, view })
+            Ok(Self {
+                handle,
+                view,
+                trimming: TextTrimming::None,
+                word_wrap: false,
+                text_color: None,
+            })
         })
         .flatten()
+    }
+
+    fn apply_text_layout(&self) -> Result<()> {
+        catch(|| {
+            if self.word_wrap {
+                self.view.setNumberOfLines(0);
+                self.view.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
+            } else {
+                self.view.setNumberOfLines(1);
+                let mode = match self.trimming {
+                    TextTrimming::None => NSLineBreakMode::ByClipping,
+                    TextTrimming::EndEllipsis => NSLineBreakMode::ByTruncatingTail,
+                };
+                self.view.setLineBreakMode(mode);
+            }
+        })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -39,7 +65,11 @@ impl Label {
         let measurement = self.handle.measure()?;
         let mut preferred = measurement.preferred;
         preferred.width += 8.0;
-        Ok(Measurement::new(preferred, measurement.minimum))
+        let mut minimum = measurement.minimum;
+        if self.trimming == TextTrimming::EndEllipsis || self.word_wrap {
+            minimum.width = 0.0;
+        }
+        Ok(Measurement::new(preferred, minimum))
     }
 
     pub fn loc(&self) -> Result<Point>;
@@ -82,6 +112,48 @@ impl Label {
             HAlign::Stretch => NSTextAlignment::Justified,
         };
         catch(|| self.view.setTextAlignment(align))
+    }
+
+    pub fn trimming(&self) -> Result<TextTrimming> {
+        Ok(self.trimming)
+    }
+
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()> {
+        self.trimming = trimming;
+        self.apply_text_layout()
+    }
+
+    pub fn word_wrap(&self) -> Result<bool> {
+        Ok(self.word_wrap)
+    }
+
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()> {
+        self.word_wrap = wrap;
+        self.apply_text_layout()
+    }
+
+    pub fn text_color(&self) -> Result<Option<Color>> {
+        Ok(self.text_color)
+    }
+
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()> {
+        self.text_color = color;
+        catch(|| unsafe {
+            match color {
+                Some(c) => {
+                    let ui_color = UIColor::colorWithRed_green_blue_alpha(
+                        c.r as f64 / 255.0,
+                        c.g as f64 / 255.0,
+                        c.b as f64 / 255.0,
+                        c.a as f64 / 255.0,
+                    );
+                    self.view.setTextColor(Some(&ui_color));
+                }
+                None => {
+                    self.view.setTextColor(Some(&UIColor::labelColor()));
+                }
+            }
+        })
     }
 
     pub fn font(&self) -> Result<Font> {

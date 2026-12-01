@@ -304,6 +304,9 @@ impl ClipboardPage {
             ),
             DataEntry::Html(html) => Self::show_text(text, picture, html),
             DataEntry::Text(body) => Self::show_text(text, picture, body),
+            DataEntry::Custom { mime, bytes } => {
+                Self::show_text(text, picture, format!("{mime} ({} bytes)", bytes.len()))
+            }
             DataEntry::Unknown(bytes) => {
                 Self::show_text(text, picture, format!("{} bytes", bytes.len()))
             }

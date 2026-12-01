@@ -87,3 +87,10 @@ pub mod input_type {
 pub mod spanned {
     pub const SPAN_INCLUSIVE_EXCLUSIVE: i32 = 0x11;
 }
+
+jni::bind_java_type! {
+    pub TextUtilsTruncateAt => "android.text.TextUtils$TruncateAt",
+    methods {
+        static fn value_of(name: &JString) -> TextUtilsTruncateAt,
+    },
+}

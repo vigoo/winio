@@ -22,6 +22,9 @@ pub use popover::*;
 mod button;
 pub use button::*;
 
+mod toggle_button;
+pub use toggle_button::*;
+
 mod menu_button;
 pub use menu_button::*;
 

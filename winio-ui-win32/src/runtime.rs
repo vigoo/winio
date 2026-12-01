@@ -28,7 +28,9 @@ use windows_sys::{
         },
         Graphics::{
             Dwm::DwmExtendFrameIntoClientArea,
-            Gdi::{BLACK_BRUSH, GetStockObject, HBRUSH, HDC, InvalidateRect, WHITE_BRUSH},
+            Gdi::{
+                BLACK_BRUSH, GetStockObject, HBRUSH, HDC, InvalidateRect, SetTextColor, WHITE_BRUSH,
+            },
         },
         System::Threading::{GetCurrentThread, INFINITE},
         UI::{
@@ -271,7 +273,11 @@ pub(crate) unsafe extern "system" fn window_proc(
                 // This is a LinkLabel
                 return control_color_link_label(hwnd, hdc);
             } else {
-                return control_color_static(hwnd, hdc);
+                let res = control_color_static(hwnd, hdc);
+                if let Some(cr) = crate::widgets::label_text_color(hwnd) {
+                    SetTextColor(hdc, cr);
+                }
+                return res;
             }
         },
         WM_CTLCOLORBTN if is_dark_mode_allowed_for_app() => {

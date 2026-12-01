@@ -10,8 +10,8 @@ use std::{
 use compio_log::error;
 use image::{DynamicImage, RgbaImage};
 use objc2_core_foundation::{
-    CFMutableArray, CFMutableAttributedString, CFRange, CFRetained, CGAffineTransform,
-    kCFAllocatorDefault,
+    CFDictionary, CFMutableArray, CFMutableAttributedString, CFNumber, CFRange, CFRetained,
+    CGAffineTransform, kCFAllocatorDefault,
 };
 use objc2_core_graphics::{
     CGAffineTransformIsIdentity, CGAffineTransformMake, CGBitmapContextCreate,
@@ -21,11 +21,11 @@ use objc2_core_graphics::{
 };
 use objc2_core_text::{
     CTFont, CTFontDescriptor, CTFontSymbolicTraits, CTFramesetter, kCTFontAttributeName,
-    kCTForegroundColorAttributeName,
+    kCTFontTraitsAttribute, kCTFontWeightTrait, kCTForegroundColorAttributeName,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, Color, DrawingImageOptions, Font, GradientStop,
+    BitmapRect, BitmapSize, BrushPen, Color, DrawingImageOptions, Font, FontWeight, GradientStop,
     InterpolationMode, LinearGradientBrush, Point, RadialGradientBrush, Rect, RelativePoint, Size,
     SolidColorBrush, Transform,
 };
@@ -470,11 +470,25 @@ pub fn create_attr_str(
             font.size,
         );
 
+        let weight = font.effective_weight();
+        if font.weight.is_some() {
+            let ct_weight = match weight {
+                FontWeight::Light => -0.4,
+                FontWeight::Normal => 0.0,
+                FontWeight::Medium => 0.23,
+                FontWeight::SemiBold => 0.3,
+                FontWeight::Bold => 0.4,
+            };
+            let weight_num = CFNumber::new_cgfloat(ct_weight);
+            let traits_dict = CFDictionary::from_slices(&[kCTFontWeightTrait], &[&*weight_num]);
+            let attrs_dict = CFDictionary::from_slices(&[kCTFontTraitsAttribute], &[&*traits_dict]);
+            fontdes = fontdes.copy_with_attributes(attrs_dict.bridge());
+        }
         let mut traits = CTFontSymbolicTraits::empty();
         if font.italic {
             traits |= CTFontSymbolicTraits::TraitItalic;
         }
-        if font.bold {
+        if font.weight.is_none() && weight.is_bold() {
             traits |= CTFontSymbolicTraits::TraitBold;
         }
         if !traits.is_empty() {

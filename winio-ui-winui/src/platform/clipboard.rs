@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use send_wrapper::SendWrapper;
-use windows::ApplicationModel::DataTransfer::Clipboard as WinClipboard;
-use windows_core::EventRevoker;
+use windows::ApplicationModel::DataTransfer::{Clipboard as WinClipboard, DataPackage};
+use windows_core::{EventRevoker, HSTRING, h};
 use winio_callback::Callback;
 
 use crate::{Data, GlobalRuntime, Result};
@@ -39,6 +39,21 @@ impl Clipboard {
 
     pub fn clear(&mut self) -> Result<()> {
         WinClipboard::Clear()
+    }
+
+    pub async fn get_text() -> Result<Option<String>> {
+        let view = WinClipboard::GetContent()?;
+        if view.Contains(h!("Text"))? {
+            Ok(Some(view.GetTextAsync()?.await?.to_string_lossy()))
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub async fn set_text(text: impl AsRef<str>) -> Result<()> {
+        let package = DataPackage::new()?;
+        package.SetText(&HSTRING::from(text.as_ref()))?;
+        WinClipboard::SetContent(&package)
     }
 
     pub async fn wait_change(&self) {

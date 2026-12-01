@@ -23,7 +23,9 @@ use winio_ui_windows_common::{decode_ansi, decode_cf_html, encode_cf_html, parse
 
 use crate::{
     Image,
-    platform::format::{build_hdrop, decode_dib, format_category, format_codec, register_format},
+    platform::format::{
+        build_hdrop, decode_dib, format_category, format_codec, format_name_string, register_format,
+    },
 };
 
 const UNKNOWN_FORMAT: &str = "application/vnd.winio.unknown";
@@ -192,6 +194,13 @@ impl Entry {
                 };
                 Ok(DataEntry::Image(Image::from_dynamic_image(image)?))
             }
+            DataFormat::Custom => {
+                let mime = format_name_string(self.format).ok_or_else(invalid_data)?;
+                Ok(DataEntry::Custom {
+                    mime,
+                    bytes: self.hglobal.lock()?.to_vec(),
+                })
+            }
             DataFormat::Unknown => Ok(DataEntry::Unknown(self.hglobal.lock()?.to_vec())),
             DataFormat::Path => Ok(DataEntry::Paths(
                 parse_dropfiles(&self.hglobal.lock()?).ok_or_else(invalid_data)?,
@@ -238,6 +247,7 @@ impl Data {
             DataEntry::Image(image) => self.insert_image(&image),
             DataEntry::Path(path) => self.insert_paths([path]),
             DataEntry::Paths(paths) => self.insert_paths(paths),
+            DataEntry::Custom { mime, bytes } => self.insert_custom(&mime, bytes),
             DataEntry::Unknown(bytes) => self.insert_unknown(bytes),
         }
     }
@@ -245,9 +255,11 @@ impl Data {
     fn insert_text(&mut self, text: String) -> Result<()> {
         let text = U16CString::from_str_truncate(&text);
         let data = text.into_vec_with_nul();
-        let (ptr, len, capacity) = data.into_parts();
-        let data = unsafe { Vec::from_parts(ptr.cast(), len * 2, capacity * 2) };
-        self.insert_bytes(CF_UNICODETEXT as u32, data, Codec::Utf16)
+        let bytes =
+            unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) };
+        let hglobal = HGlobal::from_bytes(bytes)?;
+        self.insert_unique(Entry::new(CF_UNICODETEXT as u32, hglobal, Codec::Utf16));
+        Ok(())
     }
 
     fn insert_html(&mut self, html: String) -> Result<()> {
@@ -259,12 +271,12 @@ impl Data {
     }
 
     fn insert_image(&mut self, image: &Image) -> Result<()> {
-        let mut bytes = Vec::new();
+        let mut png_bytes = Vec::new();
         image
             .as_dynamic_image()
-            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+            .write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png)
             .map_err(|_| invalid_data())?;
-        self.insert_bytes(register_format("PNG")?, bytes, Codec::Raw)
+        self.insert_bytes(register_format("PNG")?, png_bytes, Codec::Raw)
     }
 
     fn insert_paths(&mut self, paths: impl IntoIterator<Item = OsString>) -> Result<()> {
@@ -287,6 +299,10 @@ impl Data {
         Ok(())
     }
 
+    fn insert_custom(&mut self, mime: &str, bytes: Vec<u8>) -> Result<()> {
+        self.insert_bytes(register_format(mime)?, bytes, Codec::Raw)
+    }
+
     fn insert_unknown(&mut self, bytes: Vec<u8>) -> Result<()> {
         self.insert_bytes(register_format(UNKNOWN_FORMAT)?, bytes, Codec::Raw)
     }
@@ -305,7 +321,7 @@ impl Data {
 
     fn insert_unique(&mut self, entry: Entry) {
         let category = entry.category();
-        if category == DataFormat::Unknown {
+        if matches!(category, DataFormat::Unknown | DataFormat::Custom) {
             let format = entry.format();
             self.entries.retain(|existing| existing.format() != format);
         } else {

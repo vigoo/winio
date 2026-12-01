@@ -119,7 +119,7 @@ void canvas_register_context_menu_event(
 std::unique_ptr<QPainter> canvas_new_painter(QWidget &w);
 std::unique_ptr<QPainter> image_new_painter(QImage &image);
 void painter_set_font(QPainter &p, rust::Str family, double size, bool italic,
-                      bool bold);
+                      std::uint16_t weight);
 QSizeF painter_measure_text(QPainter &p, QRectF rect, rust::Str text);
 void painter_draw_text(QPainter &p, QRectF rect, rust::Str text);
 

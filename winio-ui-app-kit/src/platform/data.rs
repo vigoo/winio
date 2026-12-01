@@ -34,38 +34,49 @@ pub(crate) fn drag_types() -> [&'static NSString; 14] {
 #[derive(Debug)]
 pub struct Data {
     items: Retained<NSMutableArray<NSPasteboardItem>>,
+    primary: Option<Retained<NSPasteboardItem>>,
 }
 
 impl Data {
     pub fn new() -> Result<Self> {
         let items = catch(|| NSMutableArray::from_retained_slice(&[]))?;
-        Ok(Self { items })
+        Ok(Self {
+            items,
+            primary: None,
+        })
+    }
+
+    fn primary_item(&mut self) -> Retained<NSPasteboardItem> {
+        if let Some(item) = &self.primary {
+            return item.clone();
+        }
+        let item = NSPasteboardItem::new();
+        self.items.addObject(&item);
+        self.primary = Some(item.clone());
+        item
     }
 
     pub async fn insert(&mut self, entry: DataEntry<Image>) -> Result<()> {
         catch(|| {
             match entry {
                 DataEntry::Text(text) => {
-                    let item = NSPasteboardItem::new();
+                    let item = self.primary_item();
                     if !item.setString_forType(&NSString::from_str(&text), text_uti()) {
                         return Err(Error::NotSupported);
                     }
-                    self.items.addObject(&item);
                 }
                 DataEntry::Html(html) => {
-                    let item = NSPasteboardItem::new();
+                    let item = self.primary_item();
                     if !item.setString_forType(&NSString::from_str(&html), html_uti()) {
                         return Err(Error::NotSupported);
                     }
-                    self.items.addObject(&item);
                 }
                 DataEntry::Image(image) => {
                     let bytes = encode_png(image.drawing_image())?;
-                    let item = NSPasteboardItem::new();
+                    let item = self.primary_item();
                     if !item.setData_forType(&NSData::with_bytes(&bytes), png_uti()) {
                         return Err(Error::NotSupported);
                     }
-                    self.items.addObject(&item);
                 }
                 DataEntry::Path(path) => self.push_path(&path)?,
                 DataEntry::Paths(paths) => {
@@ -73,12 +84,19 @@ impl Data {
                         self.push_path(path)?;
                     }
                 }
+                DataEntry::Custom { mime, bytes } => {
+                    let item = self.primary_item();
+                    if !item
+                        .setData_forType(&NSData::with_bytes(&bytes), &NSString::from_str(&mime))
+                    {
+                        return Err(Error::NotSupported);
+                    }
+                }
                 DataEntry::Unknown(bytes) => {
-                    let item = NSPasteboardItem::new();
+                    let item = self.primary_item();
                     if !item.setData_forType(&NSData::with_bytes(&bytes), unknown_uti()) {
                         return Err(Error::NotSupported);
                     }
-                    self.items.addObject(&item);
                 }
             }
             Ok(())
@@ -145,7 +163,10 @@ impl Data {
         if items.is_empty() {
             Ok(None)
         } else {
-            Ok(Some(Self { items }))
+            Ok(Some(Self {
+                items,
+                primary: None,
+            }))
         }
     }
 
@@ -186,6 +207,13 @@ fn read_type(item: &NSPasteboardItem, uti: &NSString) -> Result<DataEntry<Image>
         DataFormat::Path => {
             let string = item.stringForType(uti).ok_or(Error::NotSupported)?;
             Ok(DataEntry::Path(path_from_file_url(&string)?))
+        }
+        DataFormat::Custom => {
+            let data = item.dataForType(uti).ok_or(Error::NotSupported)?;
+            Ok(DataEntry::Custom {
+                mime: from_nsstring(uti),
+                bytes: data.to_vec(),
+            })
         }
         DataFormat::Unknown => {
             let data = item.dataForType(uti).ok_or(Error::NotSupported)?;

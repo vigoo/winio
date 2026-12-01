@@ -1,15 +1,24 @@
+use std::{cell::Cell, rc::Rc};
+
 use inherit_methods_macro::inherit_methods;
+use send_wrapper::SendWrapper;
 use windows_core::Interface;
+use winio_callback::Callback;
 use winio_handle::{AsContainer, BorrowedContainer};
-use winio_primitive::{Measurement, Point, Rect, Size};
+use winio_primitive::{Measurement, Point, Rect, Size, compute_scroll_to_rect};
 use winui3::Microsoft::UI::Xaml::{
     Controls as MUXC, FrameworkElement, HorizontalAlignment, VerticalAlignment,
 };
 
-use crate::{Result, Widget, widgets::Convertible};
+use crate::{GlobalRuntime, Result, Widget, widgets::Convertible};
+
+type ScrollTarget = SendWrapper<Rc<Cell<Option<(f64, f64)>>>>;
 
 #[derive(Debug)]
 pub struct ScrollView {
+    on_scroll: SendWrapper<Rc<Callback>>,
+    programmatic: SendWrapper<Rc<Cell<bool>>>,
+    last_programmatic: ScrollTarget,
     handle: Widget,
     view: MUXC::ScrollViewer,
     canvas: MUXC::Canvas,
@@ -50,7 +59,35 @@ impl ScrollView {
                 Ok(())
             })?
             .forget();
+        let on_scroll = SendWrapper::new(Rc::new(Callback::new()));
+        let programmatic = SendWrapper::new(Rc::new(Cell::new(false)));
+        let last_programmatic = SendWrapper::new(Rc::new(Cell::new(None::<(f64, f64)>)));
+        {
+            let on_scroll = on_scroll.clone();
+            let programmatic = programmatic.clone();
+            let last_programmatic = last_programmatic.clone();
+            view.ViewChanged(move |sender, _| {
+                if programmatic.get() {
+                    last_programmatic.set(None);
+                    return Ok(());
+                }
+                if let Some((tx, ty)) = last_programmatic.replace(None)
+                    && let Ok(sv) = sender.ok().and_then(|s| s.cast::<MUXC::ScrollViewer>())
+                    && let (Ok(h), Ok(v)) = (sv.HorizontalOffset(), sv.VerticalOffset())
+                    && (h - tx).abs() < 1.0
+                    && (v - ty).abs() < 1.0
+                {
+                    return Ok(());
+                }
+                on_scroll.signal::<GlobalRuntime>(());
+                Ok(())
+            })?
+            .forget();
+        }
         Ok(Self {
+            on_scroll,
+            programmatic,
+            last_programmatic,
             handle: Widget::new(parent, view.cast()?)?,
             view,
             canvas,
@@ -106,6 +143,47 @@ impl ScrollView {
             MUXC::ScrollBarVisibility::Disabled
         })?;
         Ok(())
+    }
+
+    pub fn scroll_pos(&self) -> Result<Point> {
+        Ok(Point::new(
+            self.view.HorizontalOffset()?,
+            self.view.VerticalOffset()?,
+        ))
+    }
+
+    pub fn set_scroll_pos(&mut self, pos: Point) -> Result<()> {
+        let max_x = self.view.ScrollableWidth()?.max(0.0);
+        let max_y = self.view.ScrollableHeight()?.max(0.0);
+        let x = if pos.x.is_finite() { pos.x } else { 0.0 }.clamp(0.0, max_x);
+        let y = if pos.y.is_finite() { pos.y } else { 0.0 }.clamp(0.0, max_y);
+        self.programmatic.set(true);
+        self.last_programmatic.set(Some((x, y)));
+        let res = self
+            .view
+            .ChangeViewWithOptionalAnimation(Some(x), Some(y), None, true);
+        self.programmatic.set(false);
+        match res {
+            Ok(true) => Ok(()),
+            Ok(false) => {
+                self.last_programmatic.set(None);
+                Ok(())
+            }
+            Err(err) => {
+                self.last_programmatic.set(None);
+                Err(err)
+            }
+        }
+    }
+
+    pub fn scroll_to_rect(&mut self, rect: Rect) -> Result<()> {
+        let viewport = Size::new(self.view.ViewportWidth()?, self.view.ViewportHeight()?);
+        let next = compute_scroll_to_rect(self.scroll_pos()?, viewport, rect);
+        self.set_scroll_pos(next)
+    }
+
+    pub async fn wait_scroll(&self) {
+        self.on_scroll.wait().await;
     }
 
     pub async fn start(&self) -> ! {

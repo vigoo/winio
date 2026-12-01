@@ -1,8 +1,8 @@
 use super::{
-    content::Context,
+    content::{Context, res::ColorStateList},
     graphics::{Paint, Typeface, drawable::Drawable},
     text::{
-        Editable, TextWatcher,
+        Editable, TextUtilsTruncateAt, TextWatcher,
         method::{KeyListener, MovementMethod},
     },
     util::SparseBooleanArray,
@@ -36,8 +36,10 @@ jni::bind_java_type! {
     type_map {
         View => android.view.View,
         Context => android.content.Context,
+        ColorStateList => android.content.res.ColorStateList,
         MovementMethod => android.text.method.MovementMethod,
         Paint => android.graphics.Paint,
+        TextUtilsTruncateAt => "android.text.TextUtils$TruncateAt",
         Typeface => android.graphics.Typeface,
     },
     constructors {
@@ -59,6 +61,14 @@ jni::bind_java_type! {
         fn get_text_size() -> jfloat,
         fn get_line_height() -> jint,
         fn set_single_line(single_line: jboolean),
+        fn set_max_lines(max_lines: jint),
+        fn set_ellipsize(where_: &TextUtilsTruncateAt),
+        fn set_text_color(color: jint),
+        fn set_text_color_list {
+            sig = (colors: &ColorStateList),
+            name = "setTextColor",
+        },
+        fn get_text_colors() -> ColorStateList,
         fn set_include_font_padding(include_font_padding: jboolean),
     },
     is_instance_of = {

@@ -67,6 +67,9 @@ jni::bind_java_type! {
     methods {
         fn set_icon(icon: &Drawable),
         fn set_icon_tint(tint: &ColorStateList),
+        fn set_checkable(checkable: jboolean),
+        fn is_checked() -> jboolean,
+        fn set_checked(checked: jboolean),
     },
     is_instance_of = {
         button = Button,

@@ -61,6 +61,33 @@ impl Clipboard {
         })
     }
 
+    pub async fn get_text() -> Result<Option<String>> {
+        use futures_util::StreamExt;
+        use winio_primitive::DataEntry;
+
+        let inner = ffi::clipboard_read()?;
+        if inner.is_null() {
+            return Ok(None);
+        }
+        let data = Data::from_owned(inner)?;
+        let mut stream = data.into_stream();
+        while let Some(entry) = stream.next().await {
+            if let Ok(DataEntry::Text(text)) = entry {
+                return Ok(Some(text));
+            }
+        }
+        Ok(None)
+    }
+
+    pub async fn set_text(text: &str) -> Result<()> {
+        use winio_primitive::DataEntry;
+
+        let mut data = Data::new()?;
+        data.insert(DataEntry::Text(text.to_string())).await?;
+        ffi::clipboard_write(data.qmime_data())?;
+        Ok(())
+    }
+
     pub async fn wait_change(&self) {
         self.inner.on_changed.wait().await
     }

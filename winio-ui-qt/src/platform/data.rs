@@ -53,6 +53,9 @@ impl Data {
             }
             DataEntry::Path(path) => self.append_paths([path])?,
             DataEntry::Paths(paths) => self.append_paths(paths)?,
+            DataEntry::Custom { mime, bytes } => {
+                ffi::mime_data_set(self.inner.pin_mut(), &mime, &bytes)?
+            }
             DataEntry::Unknown(bytes) => {
                 ffi::mime_data_set(self.inner.pin_mut(), UNKNOWN_FORMAT, &bytes)?
             }
@@ -121,6 +124,12 @@ impl Data {
                         .map(|files| {
                             DataEntry::Paths(files.into_iter().map(OsString::from).collect())
                         }),
+                    DataFormat::Custom => ffi::mime_data_get(&inner, mime.as_ref())
+                        .map_err(crate::Error::from)
+                        .map(|bytes| DataEntry::Custom {
+                            mime: mime.to_string(),
+                            bytes: bytes.to_vec(),
+                        }),
                     DataFormat::Unknown => ffi::mime_data_get(&inner, mime.as_ref())
                         .map_err(crate::Error::from)
                         .map(|bytes| DataEntry::Unknown(bytes.to_vec())),
@@ -141,8 +150,10 @@ fn format_of(mime: &Mime) -> DataFormat {
         DataFormat::Path
     } else if mime.type_() == mime::IMAGE {
         DataFormat::Image
-    } else {
+    } else if mime.essence_str() == UNKNOWN_FORMAT {
         DataFormat::Unknown
+    } else {
+        DataFormat::Custom
     }
 }
 

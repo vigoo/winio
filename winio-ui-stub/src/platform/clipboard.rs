@@ -20,6 +20,14 @@ impl Clipboard {
         not_impl()
     }
 
+    pub async fn get_text() -> Result<Option<String>> {
+        not_impl_fut().await
+    }
+
+    pub async fn set_text(_text: impl AsRef<str>) -> Result<()> {
+        not_impl_fut().await
+    }
+
     pub async fn wait_change(&self) {
         not_impl_fut::<()>().await
     }

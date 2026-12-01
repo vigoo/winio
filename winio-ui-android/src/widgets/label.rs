@@ -1,10 +1,14 @@
 use inherit_methods_macro::inherit_methods;
+use jni::objects::Global;
 use winio_handle::{AsContainer, impl_as_widget};
-use winio_primitive::{Font, HAlign, Measurement, Point, Size};
+use winio_primitive::{Color, Font, HAlign, Measurement, Point, Size, TextTrimming};
 
 use crate::{
     BaseWidget, JCharSequenceExt, Result, current_activity,
-    java::android::{view::gravity, widget::TextView as ATextView},
+    java::android::{
+        content::res::ColorStateList, text::TextUtilsTruncateAt, view::gravity,
+        widget::TextView as ATextView,
+    },
     vm_exec,
     widgets::{font_to_text_view, text_view_to_font},
 };
@@ -12,6 +16,10 @@ use crate::{
 #[derive(Debug)]
 pub struct Label {
     inner: BaseWidget<ATextView<'static>>,
+    trimming: TextTrimming,
+    word_wrap: bool,
+    text_color: Option<Color>,
+    default_colors: Global<ColorStateList<'static>>,
 }
 
 #[inherit_methods(from = "self.inner")]
@@ -22,7 +30,35 @@ impl Label {
             let widget = ATextView::new(env, act)?;
             let inner = BaseWidget::new_with_env(env, parent.as_container(), widget)?;
             inner.set_gravity(env, gravity::CENTER_VERTICAL | gravity::LEFT)?;
-            Ok(Self { inner })
+            inner.set_single_line(env, true)?;
+            let default_colors = env.new_global_ref(inner.get_text_colors(env)?)?;
+            Ok(Self {
+                inner,
+                trimming: TextTrimming::None,
+                word_wrap: false,
+                text_color: None,
+                default_colors,
+            })
+        })
+    }
+
+    fn apply_text_layout(&self) -> Result<()> {
+        vm_exec(|env| {
+            self.inner.set_single_line(env, !self.word_wrap)?;
+            self.inner
+                .set_max_lines(env, if self.word_wrap { i32::MAX } else { 1 })?;
+            match self.trimming {
+                TextTrimming::None => {
+                    self.inner
+                        .set_ellipsize(env, &TextUtilsTruncateAt::null())?;
+                }
+                TextTrimming::EndEllipsis => {
+                    let end = env.new_string("END")?;
+                    let truncate = TextUtilsTruncateAt::value_of(env, &end)?;
+                    self.inner.set_ellipsize(env, &truncate)?;
+                }
+            }
+            Ok(())
         })
     }
 
@@ -78,6 +114,47 @@ impl Label {
         } | gravity::CENTER_VERTICAL;
         vm_exec(|env| {
             self.inner.set_gravity(env, gravity)?;
+            Ok(())
+        })
+    }
+
+    pub fn trimming(&self) -> Result<TextTrimming> {
+        Ok(self.trimming)
+    }
+
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()> {
+        self.trimming = trimming;
+        self.apply_text_layout()
+    }
+
+    pub fn word_wrap(&self) -> Result<bool> {
+        Ok(self.word_wrap)
+    }
+
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()> {
+        self.word_wrap = wrap;
+        self.apply_text_layout()
+    }
+
+    pub fn text_color(&self) -> Result<Option<Color>> {
+        Ok(self.text_color)
+    }
+
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()> {
+        self.text_color = color;
+        vm_exec(|env| {
+            match color {
+                Some(c) => {
+                    let argb = ((c.a as u32) << 24)
+                        | ((c.r as u32) << 16)
+                        | ((c.g as u32) << 8)
+                        | (c.b as u32);
+                    self.inner.set_text_color(env, argb as i32)?;
+                }
+                None => {
+                    self.inner.set_text_color_list(env, &self.default_colors)?;
+                }
+            }
             Ok(())
         })
     }

@@ -10,19 +10,21 @@ use windows_sys::{
         UI::{
             Controls::{SetScrollInfo, ShowScrollBar},
             WindowsAndMessaging::{
-                EnumChildWindows, GetParent, GetScrollInfo, GetWindowRect, HWND_DESKTOP, SB_BOTTOM,
-                SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBTRACK, SB_TOP,
-                SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE, SWP_NOSIZE,
-                SWP_NOZORDER, SetWindowPos, WM_HSCROLL, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_VSCROLL,
-                WS_CHILDWINDOW, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_HSCROLL, WS_VISIBLE,
-                WS_VSCROLL,
+                EnumChildWindows, GetClientRect, GetParent, GetScrollInfo, GetWindowRect,
+                HWND_DESKTOP, SB_BOTTOM, SB_HORZ, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
+                SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS, SIF_RANGE,
+                SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WM_HSCROLL, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+                WM_VSCROLL, WS_CHILDWINDOW, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_HSCROLL,
+                WS_VISIBLE, WS_VSCROLL,
             },
         },
     },
     core::BOOL,
 };
+use winio_callback::Callback;
 use winio_handle::{AsContainer, AsWidget};
-use winio_primitive::{Measurement, Point, Size};
+use winio_pollable::GlobalRuntime;
+use winio_primitive::{Measurement, Point, Rect, Size, compute_scroll_to_rect};
 use winio_ui_windows_common::syscall;
 
 use crate::{Result, View, widgets::Widget, window_class_name};
@@ -33,6 +35,7 @@ pub struct ScrollView {
     view: View,
     hscroll: bool,
     vscroll: bool,
+    on_scroll: Callback<()>,
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -50,6 +53,7 @@ impl ScrollView {
             view,
             hscroll: true,
             vscroll: true,
+            on_scroll: Callback::new(),
         })
     }
 
@@ -187,6 +191,82 @@ impl ScrollView {
         Ok(())
     }
 
+    pub fn scroll_pos(&self) -> Result<Point> {
+        let handle = self.handle.as_widget().as_win32();
+        let mut si = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_POS,
+            nMin: 0,
+            nMax: 0,
+            nPage: 0,
+            nPos: 0,
+            nTrackPos: 0,
+        };
+        let x = if self.hscroll {
+            syscall!(BOOL, unsafe { GetScrollInfo(handle, SB_HORZ, &mut si) })?;
+            si.nPos
+        } else {
+            0
+        };
+        let y = if self.vscroll {
+            si.nPos = 0;
+            syscall!(BOOL, unsafe { GetScrollInfo(handle, SB_VERT, &mut si) })?;
+            si.nPos
+        } else {
+            0
+        };
+        Ok(self.handle.point_d2l((x, y)))
+    }
+
+    pub fn set_scroll_pos(&mut self, pos: Point) -> Result<()> {
+        let handle = self.handle.as_widget().as_win32();
+        let (dx, dy) = self
+            .handle
+            .point_l2d(Point::new(pos.x.max(0.0), pos.y.max(0.0)));
+        let mut si = SCROLLINFO {
+            cbSize: size_of::<SCROLLINFO>() as u32,
+            fMask: SIF_POS,
+            nMin: 0,
+            nMax: 0,
+            nPage: 0,
+            nPos: 0,
+            nTrackPos: 0,
+        };
+        let x = if self.hscroll {
+            si.nPos = dx;
+            unsafe { SetScrollInfo(handle, SB_HORZ, &si, 1) };
+            syscall!(BOOL, unsafe { GetScrollInfo(handle, SB_HORZ, &mut si) })?;
+            si.nPos
+        } else {
+            0
+        };
+        let y = if self.vscroll {
+            si.nPos = dy;
+            unsafe { SetScrollInfo(handle, SB_VERT, &si, 1) };
+            syscall!(BOOL, unsafe { GetScrollInfo(handle, SB_VERT, &mut si) })?;
+            si.nPos
+        } else {
+            0
+        };
+        self.scroll_view(-x, -y)
+    }
+
+    pub fn scroll_to_rect(&mut self, rect: Rect) -> Result<()> {
+        let handle = self.handle.as_widget().as_win32();
+        let mut client = MaybeUninit::<RECT>::uninit();
+        syscall!(BOOL, unsafe { GetClientRect(handle, client.as_mut_ptr()) })?;
+        let client = unsafe { client.assume_init() };
+        let viewport = self
+            .handle
+            .size_d2l((client.right - client.left, client.bottom - client.top));
+        let next = compute_scroll_to_rect(self.scroll_pos()?, viewport, rect);
+        self.set_scroll_pos(next)
+    }
+
+    pub async fn wait_scroll(&self) {
+        self.on_scroll.wait().await;
+    }
+
     fn scroll_view(&self, x: i32, y: i32) -> Result<()> {
         syscall!(
             BOOL,
@@ -221,6 +301,7 @@ impl ScrollView {
                 nTrackPos: 0,
             };
             syscall!(BOOL, GetScrollInfo(parent, dir, &mut si))?;
+            let old_pos = si.nPos;
             let mut si2 = SCROLLINFO {
                 cbSize: size_of::<SCROLLINFO>() as u32,
                 fMask: SIF_POS,
@@ -256,7 +337,11 @@ impl ScrollView {
             } else {
                 (-si2.nPos, -si.nPos)
             };
-            self.scroll_view(x, y)
+            self.scroll_view(x, y)?;
+            if si.nPos != old_pos {
+                self.on_scroll.signal::<GlobalRuntime>(());
+            }
+            Ok(())
         }
     }
 

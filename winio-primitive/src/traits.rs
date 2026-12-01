@@ -151,6 +151,7 @@ pub trait Fontable: Failable {
     fn set_font_bold(&mut self, bold: bool) -> Result<(), Self::Error> {
         let mut font = self.font()?;
         font.bold = bold;
+        font.weight = None;
         self.set_font(font)
     }
 }

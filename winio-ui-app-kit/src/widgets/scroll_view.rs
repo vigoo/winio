@@ -1,17 +1,37 @@
-use inherit_methods_macro::inherit_methods;
-use objc2::{MainThreadOnly, rc::Retained};
-use objc2_app_kit::{NSControl, NSScrollView, NSView};
-use objc2_foundation::NSSize;
-use winio_handle::{AsContainer, BorrowedContainer};
-use winio_primitive::{Measurement, Point, Size};
+use std::cell::Cell;
 
-use crate::{Result, catch, from_cgsize, transform_cgrect, transform_rect, widgets::Widget};
+use inherit_methods_macro::inherit_methods;
+use objc2::{
+    DeclaredClass, MainThreadOnly, define_class, msg_send,
+    rc::{Allocated, Retained},
+    sel,
+};
+use objc2_app_kit::{NSControl, NSScrollView, NSView, NSViewBoundsDidChangeNotification};
+use objc2_foundation::{
+    MainThreadMarker, NSNotification, NSNotificationCenter, NSObject, NSPoint, NSSize,
+};
+use winio_callback::Callback;
+use winio_handle::{AsContainer, BorrowedContainer};
+use winio_primitive::{Measurement, Point, Rect, Size, compute_scroll_to_rect};
+
+use crate::{
+    GlobalRuntime, Result, catch, from_cgsize, transform_cgrect, transform_rect, widgets::Widget,
+};
+
+struct ProgrammaticGuard<'a>(&'a Cell<bool>);
+
+impl Drop for ProgrammaticGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
+}
 
 #[derive(Debug)]
 pub struct ScrollView {
     handle: Widget,
     view: Retained<NSScrollView>,
     inner_view: Retained<NSView>,
+    observer: Retained<ScrollViewObserver>,
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -29,10 +49,21 @@ impl ScrollView {
             view.setHasHorizontalScroller(true);
             view.setDocumentView(Some(&inner_view));
 
+            let clip = view.contentView();
+            clip.setPostsBoundsChangedNotifications(true);
+            let observer = ScrollViewObserver::new(mtm);
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &observer,
+                sel!(onBoundsDidChange:),
+                Some(NSViewBoundsDidChangeNotification),
+                Some(&clip),
+            );
+
             Ok(Self {
                 handle,
                 view,
                 inner_view,
+                observer,
             })
         })
         .flatten()
@@ -59,6 +90,8 @@ impl ScrollView {
 
     pub fn measure(&mut self) -> Result<Measurement> {
         let v = self.size()?;
+        self.observer.ivars().programmatic.set(true);
+        let _guard = ProgrammaticGuard(&self.observer.ivars().programmatic);
         catch(|| {
             let inner_size = from_cgsize(self.inner_view.frame().size);
             let subviews = self.inner_view.subviews();
@@ -118,8 +151,55 @@ impl ScrollView {
         catch(|| self.view.setHasVerticalScroller(v))
     }
 
+    pub fn scroll_pos(&self) -> Result<Point> {
+        catch(|| {
+            let visible = self.view.documentVisibleRect();
+            let inner_size = from_cgsize(self.inner_view.frame().size);
+            let max_y = (inner_size.height - visible.size.height).max(0.0);
+            Point::new(
+                visible.origin.x.max(0.0),
+                (max_y - visible.origin.y).max(0.0),
+            )
+        })
+    }
+
+    pub fn set_scroll_pos(&mut self, pos: Point) -> Result<()> {
+        self.observer.ivars().programmatic.set(true);
+        let _guard = ProgrammaticGuard(&self.observer.ivars().programmatic);
+        catch(|| {
+            let visible = self.view.documentVisibleRect();
+            let inner_size = from_cgsize(self.inner_view.frame().size);
+            let max_x = (inner_size.width - visible.size.width).max(0.0);
+            let max_y = (inner_size.height - visible.size.height).max(0.0);
+            let x = if pos.x.is_finite() { pos.x } else { 0.0 }.clamp(0.0, max_x);
+            let y = if pos.y.is_finite() { pos.y } else { 0.0 }.clamp(0.0, max_y);
+            let cocoa_y = max_y - y;
+            let clip = self.view.contentView();
+            clip.scrollToPoint(NSPoint::new(x, cocoa_y));
+            self.view.reflectScrolledClipView(&clip);
+        })
+    }
+
+    pub fn scroll_to_rect(&mut self, rect: Rect) -> Result<()> {
+        let viewport = catch(|| from_cgsize(self.view.documentVisibleRect().size))?;
+        let next = compute_scroll_to_rect(self.scroll_pos()?, viewport, rect);
+        self.set_scroll_pos(next)
+    }
+
+    pub async fn wait_scroll(&self) {
+        self.observer.ivars().on_scroll.wait().await
+    }
+
     pub async fn start(&self) -> ! {
         std::future::pending().await
+    }
+}
+
+impl Drop for ScrollView {
+    fn drop(&mut self) {
+        unsafe {
+            NSNotificationCenter::defaultCenter().removeObserver(&self.observer);
+        }
     }
 }
 
@@ -128,5 +208,42 @@ winio_handle::impl_as_widget!(ScrollView, handle);
 impl AsContainer for ScrollView {
     fn as_container(&self) -> BorrowedContainer<'_> {
         BorrowedContainer::app_kit(&self.inner_view)
+    }
+}
+
+#[derive(Debug, Default)]
+struct ScrollViewObserverIvars {
+    on_scroll: Callback,
+    programmatic: Cell<bool>,
+}
+
+define_class! {
+    #[unsafe(super(NSObject))]
+    #[name = "WinioScrollViewObserver"]
+    #[ivars = ScrollViewObserverIvars]
+    #[thread_kind = MainThreadOnly]
+    #[derive(Debug)]
+    struct ScrollViewObserver;
+
+    #[allow(non_snake_case)]
+    impl ScrollViewObserver {
+        #[unsafe(method_id(init))]
+        fn init(this: Allocated<Self>) -> Option<Retained<Self>> {
+            let this = this.set_ivars(ScrollViewObserverIvars::default());
+            unsafe { msg_send![super(this), init] }
+        }
+
+        #[unsafe(method(onBoundsDidChange:))]
+        unsafe fn onBoundsDidChange(&self, _notification: &NSNotification) {
+            if !self.ivars().programmatic.get() {
+                self.ivars().on_scroll.signal::<GlobalRuntime>(());
+            }
+        }
+    }
+}
+
+impl ScrollViewObserver {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        unsafe { msg_send![mtm.alloc::<Self>(), init] }
     }
 }

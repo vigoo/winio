@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use gtk4::pango::{AttrFontDesc, AttrList, FontDescription, SCALE as PANGO_SCALE, Style, Weight};
-use winio_primitive::{ColorTheme, Font, SystemColors};
+use winio_primitive::{ColorTheme, Font, FontWeight, SystemColors};
 
 thread_local! {
     pub(crate) static COLOR_THEME: Cell<Option<ColorTheme>> = const { Cell::new(None) };
@@ -26,21 +26,35 @@ pub(crate) fn font_to_desc(font: &Font) -> FontDescription {
     } else {
         Style::Normal
     });
-    desc.set_weight(if font.bold {
-        Weight::Bold
-    } else {
-        Weight::Normal
+    desc.set_weight(match font.effective_weight() {
+        FontWeight::Light => Weight::Light,
+        FontWeight::Normal => Weight::Normal,
+        FontWeight::Medium => Weight::Medium,
+        FontWeight::SemiBold => Weight::Semibold,
+        FontWeight::Bold => Weight::Bold,
     });
     desc
 }
 
 /// Convert a [`FontDescription`] to a [`Font`].
 pub(crate) fn desc_to_font(desc: &FontDescription) -> Font {
+    let weight = match desc.weight() {
+        Weight::Thin | Weight::Ultralight | Weight::Light | Weight::Semilight | Weight::Book => {
+            FontWeight::Light
+        }
+        Weight::Normal => FontWeight::Normal,
+        Weight::Medium => FontWeight::Medium,
+        Weight::Semibold => FontWeight::SemiBold,
+        Weight::Bold | Weight::Ultrabold | Weight::Heavy | Weight::Ultraheavy => FontWeight::Bold,
+        Weight::__Unknown(w) => FontWeight::from_numeric(w.clamp(100, 900) as u16),
+        _ => FontWeight::Normal,
+    };
     Font {
         family: desc.family().map(|s| s.to_string()).unwrap_or_default(),
         size: desc.size() as f64 / PANGO_SCALE as f64,
         italic: desc.style() == Style::Italic,
-        bold: desc.weight() == Weight::Bold,
+        bold: weight.is_bold(),
+        weight: Some(weight),
     }
 }
 

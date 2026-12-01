@@ -62,6 +62,7 @@ jni::bind_java_type! {
         ViewOnKeyListener => "android.view.View$OnKeyListener",
         ViewOnFocusChangeListener => "android.view.View$OnFocusChangeListener",
         ViewOnDragListener => "android.view.View$OnDragListener",
+        ViewOnScrollChangeListener => "android.view.View$OnScrollChangeListener",
         WindowInsets => android.view.WindowInsets,
     },
     constructors {
@@ -93,6 +94,10 @@ jni::bind_java_type! {
         fn set_on_key_listener(listener: &ViewOnKeyListener),
         fn set_on_focus_change_listener(listener: &ViewOnFocusChangeListener),
         fn set_on_drag_listener(listener: &ViewOnDragListener),
+        fn set_on_scroll_change_listener(listener: &ViewOnScrollChangeListener),
+        fn get_scroll_x() -> jint,
+        fn get_scroll_y() -> jint,
+        fn scroll_to(x: jint, y: jint),
         fn set_focusable_in_touch_mode(focusable: jboolean),
         fn request_focus() -> jboolean,
         fn is_focused() -> jboolean,
@@ -160,6 +165,12 @@ jni::bind_java_type! {
 }
 
 impl_listener!(ViewOnClickListener);
+
+jni::bind_java_type! {
+    pub ViewOnScrollChangeListener => "android.view.View$OnScrollChangeListener",
+}
+
+impl_listener!(ViewOnScrollChangeListener);
 
 jni::bind_java_type! {
     pub ViewGroup => android.view.ViewGroup,

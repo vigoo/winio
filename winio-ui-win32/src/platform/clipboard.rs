@@ -12,20 +12,29 @@ use windows_sys::Win32::{
         DataExchange::{
             AddClipboardFormatListener, CloseClipboard, EmptyClipboard, EnumClipboardFormats,
             GetClipboardSequenceNumber, OpenClipboard, RemoveClipboardFormatListener,
+            SetClipboardData,
         },
         LibraryLoader::GetModuleHandleW,
+        Ole::{CF_OEMTEXT, CF_TEXT, CF_UNICODETEXT},
     },
-    UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-        HWND_MESSAGE, RegisterClassW, SetWindowLongPtrW, WM_CLIPBOARDUPDATE, WNDCLASSW,
+    UI::{
+        Input::KeyboardAndMouse::GetActiveWindow,
+        WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
+            HWND_MESSAGE, RegisterClassW, SetWindowLongPtrW, WM_CLIPBOARDUPDATE, WNDCLASSW,
+        },
     },
 };
 use winio_callback::Callback;
 use winio_pollable::GlobalRuntime;
+use winio_ui_windows_common::decode_ansi;
 
 use crate::{
     Data,
-    platform::format::{copy_clipboard_hglobal, write_clipboard},
+    platform::{
+        data::HGlobal,
+        format::{copy_clipboard_hglobal, write_clipboard},
+    },
 };
 
 pub struct Clipboard {
@@ -117,6 +126,52 @@ impl Clipboard {
             }
             Ok(())
         })
+    }
+
+    pub async fn get_text() -> Result<Option<String>> {
+        let _guard = ClipboardGuard::open(null_mut())?;
+        if let Some(hglobal) = copy_clipboard_hglobal(CF_UNICODETEXT as u32)? {
+            let guard = hglobal.lock()?;
+            let u16s: Vec<u16> = guard
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&[lo, hi]| u16::from_ne_bytes([lo, hi]))
+                .take_while(|&c| c != 0)
+                .collect();
+            return Ok(Some(String::from_utf16_lossy(&u16s)));
+        }
+        if let Some(hglobal) = copy_clipboard_hglobal(CF_TEXT as u32)? {
+            let guard = hglobal.lock()?;
+            if let Some(text) = decode_ansi(&guard, false) {
+                return Ok(Some(text));
+            }
+        }
+        if let Some(hglobal) = copy_clipboard_hglobal(CF_OEMTEXT as u32)? {
+            let guard = hglobal.lock()?;
+            if let Some(text) = decode_ansi(&guard, true) {
+                return Ok(Some(text));
+            }
+        }
+        Ok(None)
+    }
+
+    pub async fn set_text(text: impl AsRef<str>) -> Result<()> {
+        let text = U16CString::from_str_truncate(text.as_ref());
+        let data = text.into_vec_with_nul();
+        let bytes =
+            unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) };
+        let hglobal = HGlobal::from_bytes(bytes)?;
+        let owner = unsafe { GetActiveWindow() };
+        let _guard = ClipboardGuard::open(owner)?;
+        if unsafe { EmptyClipboard() } == 0 {
+            return Err(Error::from_thread());
+        }
+        if unsafe { SetClipboardData(CF_UNICODETEXT as u32, hglobal.raw()) }.is_null() {
+            return Err(Error::from_thread());
+        }
+        std::mem::forget(hglobal);
+        Ok(())
     }
 
     pub async fn wait_change(&self) {

@@ -320,9 +320,21 @@ std::unique_ptr<QPainter> image_new_painter(QImage &image) {
 }
 
 void painter_set_font(QPainter &p, rust::Str family, double size, bool italic,
-                      bool bold) {
+                      std::uint16_t weight) {
+    QFont::Weight qt_weight = QFont::Normal;
+    if (weight < 350) {
+        qt_weight = QFont::Light;
+    } else if (weight < 450) {
+        qt_weight = QFont::Normal;
+    } else if (weight < 550) {
+        qt_weight = QFont::Medium;
+    } else if (weight < 650) {
+        qt_weight = QFont::DemiBold;
+    } else {
+        qt_weight = QFont::Bold;
+    }
     auto font = QFont{QString::fromUtf8(family.data(), family.size()), -1,
-                      bold ? QFont::Bold : QFont::Normal, italic};
+                      qt_weight, italic};
     font.setPixelSize(std::max((int)size, 1));
     p.setFont(font);
 }

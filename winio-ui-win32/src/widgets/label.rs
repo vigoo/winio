@@ -1,10 +1,14 @@
+use std::{cell::RefCell, collections::BTreeMap};
+
 use compio_log::{error, info};
 use inherit_methods_macro::inherit_methods;
 use windows_sys::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
         Graphics::Gdi::HFONT,
-        System::SystemServices::{SS_CENTER, SS_LEFT, SS_NOTIFY, SS_RIGHT},
+        System::SystemServices::{
+            SS_CENTER, SS_ENDELLIPSIS, SS_LEFT, SS_LEFTNOWORDWRAP, SS_NOTIFY, SS_RIGHT, SS_TYPEMASK,
+        },
         UI::{
             Controls::WC_STATICW,
             HiDpi::GetDpiForWindow,
@@ -18,7 +22,7 @@ use windows_sys::{
     w,
 };
 use winio_handle::{AsContainer, AsWidget};
-use winio_primitive::{Font, HAlign, Measurement, Point, Size};
+use winio_primitive::{Color, Font, HAlign, Measurement, Point, Size, TextTrimming};
 use winio_ui_windows_common::{CoInit, syscall};
 
 use crate::{
@@ -29,9 +33,21 @@ use crate::{
     widgets::{Widget, with_u16c},
 };
 
+thread_local! {
+    static LABEL_TEXT_COLORS: RefCell<BTreeMap<HWND, u32>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+pub(crate) fn label_text_color(hwnd: HWND) -> Option<u32> {
+    LABEL_TEXT_COLORS.with(|map| map.borrow().get(&hwnd).copied())
+}
+
 #[derive(Debug)]
 pub struct Label {
     handle: Widget,
+    halign: HAlign,
+    trimming: TextTrimming,
+    word_wrap: bool,
+    text_color: Option<Color>,
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -40,11 +56,17 @@ impl Label {
         let handle = Widget::new(
             WC_STATICW,
             // Without SS_NOTIFY ToolTip won't work
-            WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOTIFY,
+            WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP | SS_NOTIFY,
             0,
             parent.as_container().as_win32(),
         )?;
-        Ok(Self { handle })
+        Ok(Self {
+            handle,
+            halign: HAlign::Left,
+            trimming: TextTrimming::None,
+            word_wrap: false,
+            text_color: None,
+        })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -81,27 +103,74 @@ impl Label {
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    fn apply_text_style(&self) -> Result<()> {
+        let mut style = self.handle.style()?;
+        style &= !(SS_TYPEMASK | SS_ENDELLIPSIS);
+        match self.halign {
+            HAlign::Center => style |= SS_CENTER,
+            HAlign::Right => style |= SS_RIGHT,
+            _ => {
+                if !self.word_wrap && self.trimming == TextTrimming::None {
+                    style |= SS_LEFTNOWORDWRAP;
+                } else {
+                    style |= SS_LEFT;
+                }
+            }
+        }
+        if !self.word_wrap && self.trimming == TextTrimming::EndEllipsis {
+            style |= SS_ENDELLIPSIS;
+        }
+        self.handle.set_style(style)?;
+        self.handle.invalidate(true)
+    }
+
     pub fn halign(&self) -> Result<HAlign> {
-        let style = self.handle.style()?;
-        let style = if (style & SS_RIGHT) == SS_RIGHT {
-            HAlign::Right
-        } else if (style & SS_CENTER) == SS_CENTER {
-            HAlign::Center
-        } else {
-            HAlign::Left
-        };
-        Ok(style)
+        Ok(self.halign)
     }
 
     pub fn set_halign(&mut self, align: HAlign) -> Result<()> {
-        let mut style = self.handle.style()?;
-        style &= !(SS_RIGHT);
-        match align {
-            HAlign::Center => style |= SS_CENTER,
-            HAlign::Right => style |= SS_RIGHT,
-            _ => style |= SS_LEFT,
-        }
-        self.handle.set_style(style)
+        self.halign = align;
+        self.apply_text_style()
+    }
+
+    pub fn trimming(&self) -> Result<TextTrimming> {
+        Ok(self.trimming)
+    }
+
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()> {
+        self.trimming = trimming;
+        self.apply_text_style()
+    }
+
+    pub fn word_wrap(&self) -> Result<bool> {
+        Ok(self.word_wrap)
+    }
+
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()> {
+        self.word_wrap = wrap;
+        self.apply_text_style()
+    }
+
+    pub fn text_color(&self) -> Result<Option<Color>> {
+        Ok(self.text_color)
+    }
+
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()> {
+        self.text_color = color;
+        let hwnd = self.handle.as_widget().as_win32();
+        LABEL_TEXT_COLORS.with(|map| {
+            let mut map = map.borrow_mut();
+            match color {
+                Some(c) => {
+                    let cr = (c.r as u32) | ((c.g as u32) << 8) | ((c.b as u32) << 16);
+                    map.insert(hwnd, cr);
+                }
+                None => {
+                    map.remove(&hwnd);
+                }
+            }
+        });
+        self.handle.invalidate(true)
     }
 
     pub fn font(&self) -> Result<Font> {
@@ -133,6 +202,9 @@ impl Drop for Label {
     fn drop(&mut self) {
         let hwnd = self.handle.as_widget().as_win32();
         remove_hwnd_font(hwnd);
+        LABEL_TEXT_COLORS.with(|map| {
+            map.borrow_mut().remove(&hwnd);
+        });
     }
 }
 

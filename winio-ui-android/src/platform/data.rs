@@ -25,6 +25,7 @@ use crate::{
 };
 
 const IMAGE_PREFIX: &str = "winio-image-png:";
+const CUSTOM_PREFIX: &str = "winio-custom:";
 const UNKNOWN_PREFIX: &str = "winio-unknown:";
 
 #[derive(Debug)]
@@ -39,6 +40,7 @@ enum Kind {
     Path,
     ImageUri,
     ImageData,
+    Custom,
     Unknown,
 }
 
@@ -156,6 +158,12 @@ fn build_clip<'local>(
                 }
             }
         }
+        DataEntry::Custom { mime, bytes } => {
+            let text = format!("{CUSTOM_PREFIX}{mime}\n{}", BASE64_STANDARD.encode(bytes));
+            let text = env.new_string(&text)?;
+            let clip = ClipData::new_plain_text(env, &label, &text)?;
+            Ok((Kind::Custom, clip))
+        }
         DataEntry::Unknown(bytes) => {
             let text = format!("{UNKNOWN_PREFIX}{}", BASE64_STANDARD.encode(bytes));
             let text = env.new_string(&text)?;
@@ -188,6 +196,9 @@ fn item_kind(env: &mut Env<'_>, item: &ClipDataItem<'_>, is_image: bool) -> Resu
         let text = text.try_to_string(env)?;
         if text.starts_with(IMAGE_PREFIX) {
             return Ok(Kind::ImageData);
+        }
+        if text.starts_with(CUSTOM_PREFIX) {
+            return Ok(Kind::Custom);
         }
         if text.starts_with(UNKNOWN_PREFIX) {
             return Ok(Kind::Unknown);
@@ -229,6 +240,8 @@ fn clip_formats(env: &mut Env<'_>, clip: &ClipData<'_>) -> Result<Vec<DataFormat
             let text = text.try_to_string(env)?;
             if text.starts_with(IMAGE_PREFIX) {
                 push(DataFormat::Image);
+            } else if text.starts_with(CUSTOM_PREFIX) {
+                push(DataFormat::Custom);
             } else if text.starts_with(UNKNOWN_PREFIX) {
                 push(DataFormat::Unknown);
             } else if !text.is_empty() {
@@ -276,6 +289,20 @@ fn clip_entries(env: &mut Env<'_>, clip: &ClipData<'_>) -> Result<Vec<Result<Dat
                         .and_then(|bytes| decode_image(&bytes))
                         .map(DataEntry::Image),
                 );
+            } else if let Some(rest) = text.strip_prefix(CUSTOM_PREFIX) {
+                if let Some((mime, encoded)) = rest.split_once('\n') {
+                    entries.push(
+                        BASE64_STANDARD
+                            .decode(encoded)
+                            .map(|bytes| DataEntry::Custom {
+                                mime: mime.to_string(),
+                                bytes,
+                            })
+                            .map_err(|_| Error::NotSupported),
+                    );
+                } else {
+                    entries.push(Err(Error::NotSupported));
+                }
             } else if let Some(encoded) = text.strip_prefix(UNKNOWN_PREFIX) {
                 entries.push(
                     BASE64_STANDARD

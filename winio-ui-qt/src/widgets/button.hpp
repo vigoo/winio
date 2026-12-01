@@ -17,6 +17,7 @@ STATIC_CAST_ASSERT(QCheckBox, QAbstractButton);
 STATIC_CAST_ASSERT(QRadioButton, QAbstractButton);
 
 std::unique_ptr<QPushButton> new_push_button(QWidget *parent);
+std::unique_ptr<QPushButton> new_toggle_button(QWidget *parent);
 std::unique_ptr<QCheckBox> new_check_box(QWidget *parent);
 std::unique_ptr<QRadioButton> new_radio_button(QWidget *parent);
 

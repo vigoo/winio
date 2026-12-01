@@ -1,6 +1,6 @@
 use std::ffi::CStr;
 
-use objc2_core_foundation::{CFArray, CFRange, CFString, CFStringBuiltInEncodings};
+use objc2_core_foundation::{CFArray, CFDictionary, CFRange, CFString, CFStringBuiltInEncodings};
 use objc2_foundation::NSString;
 
 pub trait TollFreeBridge<T>: Sized {
@@ -12,6 +12,8 @@ pub trait TollFreeBridge<T>: Sized {
 impl TollFreeBridge<CFString> for NSString {}
 
 impl<T: ?Sized> TollFreeBridge<CFArray> for CFArray<T> {}
+
+impl<K: ?Sized, V: ?Sized> TollFreeBridge<CFDictionary> for CFDictionary<K, V> {}
 
 #[inline]
 pub fn from_nsstring(s: &NSString) -> String {

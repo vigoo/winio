@@ -752,7 +752,7 @@ impl<'a> DrawingContext<'a> {
         text: &str,
     ) -> Result<(StaticLayout<'local>, Size)> {
         let mut style = typeface::NORMAL;
-        if font.bold {
+        if font.effective_weight().is_bold() {
             style |= typeface::BOLD;
         }
         if font.italic {

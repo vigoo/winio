@@ -121,6 +121,64 @@ impl Button {
     }
 }
 
+#[derive(Debug)]
+pub struct ToggleButton {
+    inner: ButtonImpl<ffi::QPushButton>,
+}
+
+#[inherit_methods(from = "self.inner")]
+impl ToggleButton {
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let widget = unsafe { ffi::new_toggle_button(parent.as_container().as_qt()) }?;
+        Ok(Self {
+            inner: ButtonImpl::new_impl(widget)?,
+        })
+    }
+
+    pub fn is_visible(&self) -> Result<bool>;
+
+    pub fn set_visible(&mut self, v: bool) -> Result<()>;
+
+    pub fn is_enabled(&self) -> Result<bool>;
+
+    pub fn set_enabled(&mut self, v: bool) -> Result<()>;
+
+    pub fn measure(&self) -> Result<Measurement>;
+
+    pub fn loc(&self) -> Result<Point>;
+
+    pub fn set_loc(&mut self, p: Point) -> Result<()>;
+
+    pub fn size(&self) -> Result<Size>;
+
+    pub fn set_size(&mut self, s: Size) -> Result<()>;
+
+    pub fn tooltip(&self) -> Result<String>;
+
+    pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn text(&self) -> Result<String>;
+
+    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
+
+    pub fn is_checked(&self) -> Result<bool> {
+        Ok(static_cast::<ffi::QAbstractButton>(self.inner.widget.as_ref()).isChecked()?)
+    }
+
+    pub fn set_checked(&mut self, v: bool) -> Result<()> {
+        static_cast_mut::<ffi::QAbstractButton>(self.inner.widget.pin_mut()).setChecked(v)?;
+        Ok(())
+    }
+
+    pub async fn wait_click(&self) {
+        self.inner.wait_click().await
+    }
+}
+
+winio_handle::impl_as_widget!(ToggleButton, inner);
+
 impl CheckBox {
     pub fn new(parent: impl AsContainer) -> Result<Self> {
         let widget = unsafe { ffi::new_check_box(parent.as_container().as_qt()) }?;
@@ -201,6 +259,7 @@ mod ffi {
         type QImage = crate::platform::QImage;
 
         unsafe fn new_push_button(parent: *mut QWidget) -> Result<UniquePtr<QPushButton>>;
+        unsafe fn new_toggle_button(parent: *mut QWidget) -> Result<UniquePtr<QPushButton>>;
         unsafe fn new_check_box(parent: *mut QWidget) -> Result<UniquePtr<QCheckBox>>;
         unsafe fn new_radio_button(parent: *mut QWidget) -> Result<UniquePtr<QRadioButton>>;
 
@@ -215,6 +274,8 @@ mod ffi {
 
         fn button_set_icon(w: Pin<&mut QAbstractButton>, icon: &QImage) -> Result<()>;
         fn button_clear_icon(w: Pin<&mut QAbstractButton>) -> Result<()>;
+        fn isChecked(self: &QAbstractButton) -> Result<bool>;
+        fn setChecked(self: Pin<&mut QAbstractButton>, b: bool) -> Result<()>;
 
         fn checkState(self: &QCheckBox) -> Result<QtCheckState>;
         fn setCheckState(self: Pin<&mut QCheckBox>, s: QtCheckState) -> Result<()>;

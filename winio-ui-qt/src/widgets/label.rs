@@ -1,7 +1,9 @@
+use std::cell::Cell;
+
 use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
 use winio_handle::AsContainer;
-use winio_primitive::{Font, HAlign, Measurement, Point, Size};
+use winio_primitive::{Color, Font, FontWeight, HAlign, Measurement, Point, Size, TextTrimming};
 
 use crate::{
     GlobalRuntime, Image, Result,
@@ -11,6 +13,7 @@ use crate::{
 #[derive(Debug)]
 pub struct Label {
     widget: Widget<ffi::QLabel>,
+    text_color: Cell<Option<Color>>,
 }
 
 #[inherit_methods(from = "self.widget")]
@@ -19,7 +22,10 @@ impl Label {
         let widget = unsafe { ffi::new_label(parent.as_container().as_qt()) }?;
         let mut widget = Widget::new(widget)?;
         widget.set_visible(true)?;
-        Ok(Self { widget })
+        Ok(Self {
+            widget,
+            text_color: Cell::new(None),
+        })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -80,22 +86,60 @@ impl Label {
         Ok(())
     }
 
+    pub fn trimming(&self) -> Result<TextTrimming> {
+        Ok(if ffi::label_elide_end(self.widget.as_ref())? {
+            TextTrimming::EndEllipsis
+        } else {
+            TextTrimming::None
+        })
+    }
+
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()> {
+        ffi::label_set_elide_end(self.widget.pin_mut(), trimming == TextTrimming::EndEllipsis)?;
+        Ok(())
+    }
+
+    pub fn word_wrap(&self) -> Result<bool> {
+        Ok(ffi::label_word_wrap(self.widget.as_ref())?)
+    }
+
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()> {
+        ffi::label_set_word_wrap(self.widget.pin_mut(), wrap)?;
+        Ok(())
+    }
+
+    pub fn text_color(&self) -> Result<Option<Color>> {
+        Ok(self.text_color.get())
+    }
+
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()> {
+        self.text_color.set(color);
+        match color {
+            Some(c) => ffi::label_set_text_color(self.widget.pin_mut(), true, c.r, c.g, c.b, c.a)?,
+            None => ffi::label_set_text_color(self.widget.pin_mut(), false, 0, 0, 0, 0)?,
+        }
+        Ok(())
+    }
+
     pub fn font(&self) -> Result<Font> {
         let font = self.widget.as_ref().font()?;
+        let weight = FontWeight::from_numeric(ffi::font_weight_numeric(font)?);
         Ok(Font {
             family: font.family()?.try_into()?,
             size: font.pointSizeF()?,
-            bold: font.bold()?,
+            bold: weight.is_bold(),
             italic: font.italic()?,
+            weight: Some(weight),
         })
     }
 
     pub fn set_font(&mut self, font: Font) -> Result<()> {
+        let weight = font.effective_weight().numeric();
         ffi::label_set_font(
             self.widget.pin_mut(),
             font.family.as_str(),
             font.size,
-            font.bold,
+            weight,
             font.italic,
         )?;
         Ok(())
@@ -285,13 +329,26 @@ mod ffi {
             w: Pin<&mut QLabel>,
             family: &str,
             size: f64,
-            bold: bool,
+            weight: u16,
             italic: bool,
+        ) -> Result<()>;
+        fn font_weight_numeric(font: &QFont) -> Result<u16>;
+
+        fn label_elide_end(w: &QLabel) -> Result<bool>;
+        fn label_set_elide_end(w: Pin<&mut QLabel>, elide: bool) -> Result<()>;
+        fn label_word_wrap(w: &QLabel) -> Result<bool>;
+        fn label_set_word_wrap(w: Pin<&mut QLabel>, wrap: bool) -> Result<()>;
+        fn label_set_text_color(
+            w: Pin<&mut QLabel>,
+            has_color: bool,
+            r: u8,
+            g: u8,
+            b: u8,
+            a: u8,
         ) -> Result<()>;
 
         fn family(self: &QFont) -> Result<QString>;
         fn pointSizeF(self: &QFont) -> Result<f64>;
-        fn bold(self: &QFont) -> Result<bool>;
         fn italic(self: &QFont) -> Result<bool>;
     }
 }

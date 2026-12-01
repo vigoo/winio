@@ -259,6 +259,81 @@ impl Button {
 impl_as_widget!(Button, inner);
 
 #[derive(Debug)]
+pub struct ToggleButton {
+    inner: ButtonImpl<MaterialButton<'static>>,
+}
+
+#[inherit_methods(from = "self.inner")]
+impl ToggleButton {
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        vm_exec(|env| {
+            let act = current_activity(env)?;
+            let widget = MaterialButton::new(env, act)?;
+            widget.set_checkable(env, true)?;
+            let inner = ButtonImpl::new(env, parent, widget)?;
+            Ok(Self { inner })
+        })
+    }
+
+    pub fn is_visible(&self) -> Result<bool>;
+
+    pub fn set_visible(&mut self, visible: bool) -> Result<()>;
+
+    pub fn is_enabled(&self) -> Result<bool>;
+
+    pub fn set_enabled(&mut self, enabled: bool) -> Result<()>;
+
+    pub fn loc(&self) -> Result<Point>;
+
+    pub fn set_loc(&mut self, p: Point) -> Result<()>;
+
+    pub fn size(&self) -> Result<Size>;
+
+    pub fn set_size(&mut self, v: Size) -> Result<()>;
+
+    pub fn measure(&self) -> Result<Measurement>;
+
+    pub fn tooltip(&self) -> Result<String>;
+
+    pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn text(&self) -> Result<String>;
+
+    pub fn set_text(&mut self, text: impl AsRef<str>) -> Result<()>;
+
+    pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
+        vm_exec(|env| {
+            let button = &self.inner.inner;
+            button.set_icon_tint(env, ColorStateList::null())?;
+            if let Some(icon) = icon {
+                let drawable = icon.drawable(env)?;
+                button.set_icon(env, drawable)?;
+            } else {
+                button.set_icon(env, Drawable::null())?;
+            }
+            Ok(())
+        })
+    }
+
+    pub fn is_checked(&self) -> Result<bool> {
+        vm_exec(|env| Ok(self.inner.inner.is_checked(env)?))
+    }
+
+    pub fn set_checked(&mut self, checked: bool) -> Result<()> {
+        vm_exec(|env| {
+            self.inner.inner.set_checked(env, checked)?;
+            Ok(())
+        })
+    }
+
+    pub async fn wait_click(&self) {
+        self.inner.wait_click().await;
+    }
+}
+
+impl_as_widget!(ToggleButton, inner);
+
+#[derive(Debug)]
 pub struct CheckBox {
     inner: ButtonImpl<ACheckBox<'static>>,
 }

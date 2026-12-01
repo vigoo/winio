@@ -169,6 +169,61 @@ const fn contrast_text(bg: Color) -> Color {
     }
 }
 
+/// Controls how single-line text is trimmed when it overflows its bounds.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Hash)]
+pub enum TextTrimming {
+    /// Do not trim overflowing text.
+    #[default]
+    None,
+    /// Trim overflowing text at the end with an ellipsis (`...`).
+    EndEllipsis,
+}
+
+/// Numeric font weight levels corresponding to CSS / OpenType weights.
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Hash)]
+#[repr(u16)]
+pub enum FontWeight {
+    /// Light (`300`).
+    Light    = 300,
+    /// Normal / regular (`400`).
+    #[default]
+    Normal   = 400,
+    /// Medium (`500`).
+    Medium   = 500,
+    /// Semi-bold (`600`).
+    SemiBold = 600,
+    /// Bold (`700`).
+    Bold     = 700,
+}
+
+impl FontWeight {
+    /// Numeric CSS/OpenType weight (`300`, `400`, `500`, `600`, or `700`).
+    pub const fn numeric(self) -> u16 {
+        self as u16
+    }
+
+    /// Map an arbitrary numeric OpenType weight (`100`..=`900`) to the nearest
+    /// [`FontWeight`] bucket.
+    pub const fn from_numeric(weight: u16) -> Self {
+        if weight < 350 {
+            Self::Light
+        } else if weight < 450 {
+            Self::Normal
+        } else if weight < 550 {
+            Self::Medium
+        } else if weight < 650 {
+            Self::SemiBold
+        } else {
+            Self::Bold
+        }
+    }
+
+    /// Whether this weight is considered bold (`SemiBold` or `Bold`).
+    pub const fn is_bold(self) -> bool {
+        matches!(self, Self::SemiBold | Self::Bold)
+    }
+}
+
 /// Font for widgets.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Font {
@@ -180,12 +235,26 @@ pub struct Font {
     pub italic: bool,
     /// **Bold**.
     pub bold: bool,
+    /// Optional fine-grained font weight. When `None`, falls back to
+    /// [`FontWeight::Bold`] if `bold` is `true` and [`FontWeight::Normal`]
+    /// otherwise.
+    pub weight: Option<FontWeight>,
 }
 
 impl Font {
     /// Create a builder.
     pub fn builder() -> FontBuilder {
         FontBuilder::new()
+    }
+
+    /// Resolve the effective [`FontWeight`] taking both [`Font::weight`] and
+    /// [`Font::bold`] into account.
+    pub const fn effective_weight(&self) -> FontWeight {
+        match self.weight {
+            Some(w) => w,
+            None if self.bold => FontWeight::Bold,
+            None => FontWeight::Normal,
+        }
     }
 }
 
@@ -203,6 +272,7 @@ impl Default for FontBuilder {
                 size: 0.1,
                 italic: false,
                 bold: false,
+                weight: None,
             },
         }
     }
@@ -235,6 +305,15 @@ impl FontBuilder {
     /// **Bold**.
     pub fn bold(mut self, v: bool) -> Self {
         self.value.bold = v;
+        self.value.weight = None;
+        self
+    }
+
+    /// Fine-grained [`FontWeight`]. Also updates [`Font::bold`] to match
+    /// [`FontWeight::is_bold`].
+    pub fn weight(mut self, w: FontWeight) -> Self {
+        self.value.weight = Some(w);
+        self.value.bold = w.is_bold();
         self
     }
 
@@ -520,5 +599,57 @@ mod tests {
         assert_eq!(opts, DrawingImageOptions::new());
         let gpu_only = DrawingImageOptions::new().with_retain_cpu_copy(false);
         assert!(!gpu_only.retain_cpu_copy);
+    }
+
+    #[test]
+    fn font_weight_and_text_trimming_defaults() {
+        assert_eq!(TextTrimming::default(), TextTrimming::None);
+        assert_eq!(FontWeight::default(), FontWeight::Normal);
+        assert_eq!(FontWeight::from_numeric(300), FontWeight::Light);
+        assert_eq!(FontWeight::from_numeric(400), FontWeight::Normal);
+        assert_eq!(FontWeight::from_numeric(500), FontWeight::Medium);
+        assert_eq!(FontWeight::from_numeric(600), FontWeight::SemiBold);
+        assert_eq!(FontWeight::from_numeric(700), FontWeight::Bold);
+        assert!(!FontWeight::Medium.is_bold());
+        assert!(FontWeight::SemiBold.is_bold());
+        assert!(FontWeight::Bold.is_bold());
+
+        let legacy_bold = FontBuilder::new()
+            .family("Inter")
+            .size(14.0)
+            .bold(true)
+            .build();
+        assert_eq!(legacy_bold.effective_weight(), FontWeight::Bold);
+        assert!(legacy_bold.bold);
+
+        let semibold = FontBuilder::new()
+            .family("Inter")
+            .size(14.0)
+            .weight(FontWeight::SemiBold)
+            .build();
+        assert_eq!(semibold.effective_weight(), FontWeight::SemiBold);
+        assert!(semibold.bold);
+
+        struct DummyFontable(Font);
+        impl crate::Failable for DummyFontable {
+            type Error = std::convert::Infallible;
+        }
+        impl crate::Fontable for DummyFontable {
+            fn font(&self) -> Result<Font, Self::Error> {
+                Ok(self.0.clone())
+            }
+
+            fn set_font(&mut self, font: Font) -> Result<(), Self::Error> {
+                self.0 = font;
+                Ok(())
+            }
+        }
+        let mut dummy = DummyFontable(semibold);
+        crate::Fontable::set_font_bold(&mut dummy, false).unwrap();
+        assert_eq!(dummy.0.effective_weight(), FontWeight::Normal);
+        assert!(!dummy.0.bold);
+        crate::Fontable::set_font_bold(&mut dummy, true).unwrap();
+        assert_eq!(dummy.0.effective_weight(), FontWeight::Bold);
+        assert!(dummy.0.bold);
     }
 }

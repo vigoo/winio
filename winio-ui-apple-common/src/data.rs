@@ -58,8 +58,10 @@ pub fn format_of(uti: &NSString) -> DataFormat {
         DataFormat::Path
     } else if uti.isEqualToString(png_uti()) || uti.isEqualToString(tiff_uti()) {
         DataFormat::Image
-    } else {
+    } else if uti.isEqualToString(unknown_uti()) {
         DataFormat::Unknown
+    } else {
+        DataFormat::Custom
     }
 }
 
@@ -112,6 +114,10 @@ pub fn data_entry(uti: &NSString, bytes: &[u8]) -> Result<DataEntry<DrawingImage
                 &string,
             ))?))
         }
+        DataFormat::Custom => Ok(DataEntry::Custom {
+            mime: from_nsstring(uti),
+            bytes: bytes.to_vec(),
+        }),
         DataFormat::Unknown => Ok(DataEntry::Unknown(bytes.to_vec())),
     }
 }

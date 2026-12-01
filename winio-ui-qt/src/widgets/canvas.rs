@@ -601,7 +601,7 @@ impl DrawingContext<'_> {
             &font.family,
             font.size,
             font.italic,
-            font.bold,
+            font.effective_weight().numeric(),
         )?;
         let rect = Rect::new(Point::zero(), self.size);
         Ok(ffi::painter_measure_text(painter.pin_mut(), QRectF(rect), text)?.0)
@@ -1149,7 +1149,7 @@ mod ffi {
             family: &str,
             size: f64,
             italic: bool,
-            bold: bool,
+            weight: u16,
         ) -> Result<()>;
         fn painter_measure_text(p: Pin<&mut QPainter>, rect: QRectF, text: &str) -> Result<QSizeF>;
         fn painter_draw_text(p: Pin<&mut QPainter>, rect: QRectF, text: &str) -> Result<()>;

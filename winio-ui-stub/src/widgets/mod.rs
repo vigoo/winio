@@ -19,6 +19,9 @@ pub use canvas::*;
 mod button;
 pub use button::*;
 
+mod toggle_button;
+pub use toggle_button::*;
+
 mod edit;
 pub use edit::*;
 

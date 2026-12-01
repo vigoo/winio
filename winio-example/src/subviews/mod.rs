@@ -19,6 +19,9 @@ pub use dialogs_popovers::*;
 mod splitter;
 pub use splitter::*;
 
+mod control_polish;
+pub use control_polish::*;
+
 mod menu_bar;
 pub use menu_bar::*;
 

@@ -104,6 +104,71 @@ impl Button {
 winio_handle::impl_as_widget!(Button, handle);
 
 #[derive(Debug)]
+pub struct ToggleButton {
+    handle: Button,
+}
+
+#[inherit_methods(from = "self.handle")]
+impl ToggleButton {
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let handle = Button::new(parent)?;
+        catch(|| {
+            handle.view.setButtonType(NSButtonType::PushOnPushOff);
+            handle.view.setAllowsMixedState(false);
+        })?;
+        Ok(Self { handle })
+    }
+
+    pub fn is_visible(&self) -> Result<bool>;
+
+    pub fn set_visible(&mut self, v: bool) -> Result<()>;
+
+    pub fn is_enabled(&self) -> Result<bool>;
+
+    pub fn set_enabled(&mut self, v: bool) -> Result<()>;
+
+    pub fn measure(&self) -> Result<Measurement>;
+
+    pub fn loc(&self) -> Result<Point>;
+
+    pub fn set_loc(&mut self, p: Point) -> Result<()>;
+
+    pub fn size(&self) -> Result<Size>;
+
+    pub fn set_size(&mut self, v: Size) -> Result<()>;
+
+    pub fn tooltip(&self) -> Result<String>;
+
+    pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn text(&self) -> Result<String>;
+
+    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
+
+    pub fn is_checked(&self) -> Result<bool> {
+        catch(|| self.handle.view.state() == NSControlStateValueOn)
+    }
+
+    pub fn set_checked(&mut self, v: bool) -> Result<()> {
+        catch(|| {
+            self.handle.view.setState(if v {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            })
+        })
+    }
+
+    pub async fn wait_click(&self) {
+        self.handle.wait_click().await
+    }
+}
+
+winio_handle::impl_as_widget!(ToggleButton, handle);
+
+#[derive(Debug)]
 pub struct CheckBox {
     handle: Button,
 }

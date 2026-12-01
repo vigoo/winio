@@ -1,8 +1,9 @@
 use inherit_methods_macro::inherit_methods;
+use windows::Win32::Foundation::E_NOTIMPL;
 use windows_core::{HSTRING, Interface};
 use winio_handle::AsContainer;
-use winio_primitive::{Font, HAlign, Measurement, Point, Size};
-use winui3::Microsoft::UI::Xaml::{Controls as MUXC, TextWrapping};
+use winio_primitive::{Color, Font, HAlign, Measurement, Point, Size, TextTrimming};
+use winui3::Microsoft::UI::Xaml::{Controls as MUXC, Media as MUXM, TextWrapping};
 
 use crate::{
     Result, Widget,
@@ -13,16 +14,20 @@ use crate::{
 pub struct Label {
     handle: Widget,
     label: MUXC::TextBlock,
+    text_color: Option<Color>,
+    default_foreground: Option<MUXM::Brush>,
 }
 
 #[inherit_methods(from = "self.handle")]
 impl Label {
     pub fn new(parent: impl AsContainer) -> Result<Self> {
         let label = MUXC::TextBlock::new()?;
-        label.SetTextWrapping(TextWrapping::Wrap)?;
+        label.SetTextWrapping(TextWrapping::NoWrap)?;
         Ok(Self {
             handle: Widget::new(parent, label.cast()?)?,
             label,
+            text_color: None,
+            default_foreground: None,
         })
     }
 
@@ -64,6 +69,60 @@ impl Label {
 
     pub fn set_halign(&mut self, align: HAlign) -> Result<()> {
         self.label.SetTextAlignment(align.to_native())?;
+        Ok(())
+    }
+
+    pub fn trimming(&self) -> Result<TextTrimming> {
+        Ok(TextTrimming::None)
+    }
+
+    /// `winio-winui3` 0.7.0-alpha.8 does not currently bind
+    /// `Microsoft.UI.Xaml.TextTrimming` or `TextBlock::SetTextTrimming`.
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()> {
+        match trimming {
+            TextTrimming::None => Ok(()),
+            TextTrimming::EndEllipsis => Err(E_NOTIMPL.into()),
+        }
+    }
+
+    pub fn word_wrap(&self) -> Result<bool> {
+        Ok(self.label.TextWrapping()? != TextWrapping::NoWrap)
+    }
+
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()> {
+        self.label.SetTextWrapping(if wrap {
+            TextWrapping::Wrap
+        } else {
+            TextWrapping::NoWrap
+        })?;
+        Ok(())
+    }
+
+    pub fn text_color(&self) -> Result<Option<Color>> {
+        Ok(self.text_color)
+    }
+
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()> {
+        match color {
+            Some(c) => {
+                if self.default_foreground.is_none() {
+                    self.default_foreground = self.label.Foreground().ok();
+                }
+                let brush = MUXM::SolidColorBrush::CreateInstanceWithColor(windows::UI::Color {
+                    A: c.a,
+                    R: c.r,
+                    G: c.g,
+                    B: c.b,
+                })?;
+                self.label.SetForeground(&brush)?;
+            }
+            None => {
+                if let Some(brush) = self.default_foreground.take() {
+                    self.label.SetForeground(&brush)?;
+                }
+            }
+        }
+        self.text_color = color;
         Ok(())
     }
 

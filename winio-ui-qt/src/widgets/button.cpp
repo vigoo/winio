@@ -6,6 +6,12 @@ std::unique_ptr<QPushButton> new_push_button(QWidget *parent) {
     return std::make_unique<QPushButton>(parent);
 }
 
+std::unique_ptr<QPushButton> new_toggle_button(QWidget *parent) {
+    auto button = std::make_unique<QPushButton>(parent);
+    button->setCheckable(true);
+    return button;
+}
+
 std::unique_ptr<QCheckBox> new_check_box(QWidget *parent) {
     return std::make_unique<QCheckBox>(parent);
 }

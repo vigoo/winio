@@ -2,8 +2,9 @@ use std::fmt::Debug;
 
 use objc2::rc::Retained;
 use objc2_app_kit::NSPasteboard;
+use objc2_foundation::NSString;
 
-use crate::{ChangeWatcher, Result, catch, platform::Data};
+use crate::{ChangeWatcher, Error, Result, catch, from_nsstring, platform::Data, text_uti};
 
 pub struct Clipboard {
     pasteboard: Retained<NSPasteboard>,
@@ -35,6 +36,28 @@ impl Clipboard {
     pub fn clear(&mut self) -> Result<()> {
         catch(|| self.pasteboard.clearContents())?;
         self.sync()
+    }
+
+    pub async fn get_text() -> Result<Option<String>> {
+        catch(|| {
+            let pasteboard = NSPasteboard::generalPasteboard();
+            pasteboard
+                .stringForType(text_uti())
+                .map(|s| from_nsstring(&s))
+        })
+    }
+
+    pub async fn set_text(text: impl AsRef<str>) -> Result<()> {
+        let text = text.as_ref();
+        catch(|| {
+            let pasteboard = NSPasteboard::generalPasteboard();
+            pasteboard.clearContents();
+            if !pasteboard.setString_forType(&NSString::from_str(text), text_uti()) {
+                return Err(Error::NotSupported);
+            }
+            Ok(())
+        })
+        .flatten()
     }
 
     pub async fn wait_change(&self) {

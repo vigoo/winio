@@ -744,9 +744,13 @@ impl DrawingContext<'_> {
         if font.italic {
             desp.set_style(Style::Italic);
         }
-        if font.bold {
-            desp.set_weight(Weight::Bold);
-        }
+        desp.set_weight(match font.effective_weight() {
+            winio_primitive::FontWeight::Light => Weight::Light,
+            winio_primitive::FontWeight::Normal => Weight::Normal,
+            winio_primitive::FontWeight::Medium => Weight::Medium,
+            winio_primitive::FontWeight::SemiBold => Weight::Semibold,
+            winio_primitive::FontWeight::Bold => Weight::Bold,
+        });
         layout.set_font_description(Some(&desp));
         layout.set_width(self.target.width() * PANGO_SCALE);
 
