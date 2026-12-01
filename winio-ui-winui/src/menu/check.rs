@@ -5,16 +5,18 @@ use windows_core::{HSTRING, Interface};
 use winio_callback::Callback;
 use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuItem};
 use winio_pollable::GlobalRuntime;
+use winio_primitive::Shortcut;
 use winui3::Microsoft::UI::Xaml::Controls as MUXC;
 
 use crate::{
     Result,
-    menu::{MenuParent, append_to_container},
+    menu::{MenuParent, append_to_container, apply_shortcut},
 };
 
 #[derive(Debug)]
 pub struct CheckMenuItem {
     on_click: SendWrapper<Rc<Callback>>,
+    shortcut: Option<Shortcut>,
     element: MUXC::ToggleMenuFlyoutItem,
     base: MUXC::MenuFlyoutItemBase,
     parent: MenuParent,
@@ -43,6 +45,7 @@ impl CheckMenuItem {
         }
         Ok(Self {
             on_click,
+            shortcut: None,
             element,
             base,
             parent,
@@ -73,6 +76,16 @@ impl CheckMenuItem {
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()> {
         self.element.SetIsChecked(checked)?;
+        Ok(())
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        Ok(self.shortcut)
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        apply_shortcut(&self.base, shortcut)?;
+        self.shortcut = shortcut;
         Ok(())
     }
 

@@ -31,11 +31,16 @@ pub struct MainModel {
     webview: Child<WebViewPage>,
     markdown: Child<MarkdownPage>,
     clipboard: Child<ClipboardPage>,
+    block_quit: bool,
 }
 
 #[derive(Debug)]
 pub enum MainMessage {
     Close,
+    QuitRequested,
+    SetBlockQuit(bool),
+    Export,
+    Preferences,
     Redraw,
     ThemeChanged,
     ScaleFactorChanged(f64),
@@ -178,75 +183,89 @@ impl Component for MainModel {
             webview,
             markdown,
             clipboard,
+            block_quit: false,
         })
     }
 
     async fn start(&mut self, sender: &ComponentSender<Self>) -> ! {
-        start! {
-            sender,
-            self.window => {
-                WindowEvent::Close => MainMessage::Close,
-                WindowEvent::Resize => MainMessage::Redraw,
-                WindowEvent::ThemeChanged => MainMessage::ThemeChanged,
-                WindowEvent::ScaleFactorChanged(scale) => MainMessage::ScaleFactorChanged(scale),
-            },
-            self.tabview => {},
-            self.misc => {
-                MiscPageEvent::ShowMessage(mb) => MainMessage::ShowMessage(mb),
-                #[cfg(windows)]
-                MiscPageEvent::ChooseBackdrop(b) => MainMessage::ChooseBackdrop(b),
-                #[cfg(target_os = "macos")]
-                MiscPageEvent::ChooseVibrancy(v) => MainMessage::ChooseVibrancy(v),
-            },
-            self.canvas_input => {},
-            self.canvas_perf => {},
-            self.fs => {
-                #[cfg(feature = "compio-compat")]
-                FsPageEvent::ChooseFile => MainMessage::ChooseFile,
-                #[cfg(feature = "compio-compat")]
-                FsPageEvent::SaveFile => MainMessage::ChooseSaveFile,
-            },
-            self.net => {},
-            self.gallery => {
-                #[cfg(feature = "compio-compat")]
-                GalleryPageEvent::ChooseFolder => MainMessage::ChooseFolder,
-            },
-            self.scroll => {
-                ScrollViewPageEvent::ShowMessage(mb) => MainMessage::ShowMessage(mb),
-            },
-            self.plotters => {},
-            self.wgpu => {},
-            self.media => {
-                #[cfg(feature = "media")]
-                MediaPageEvent::ChooseFile => MainMessage::ChooseMedia,
-                #[cfg(feature = "media")]
-                MediaPageEvent::ShowMessage(mb) => MainMessage::ShowMessage(mb),
-            },
-            self.webview => {},
-            self.markdown => {
-                #[cfg(all(feature = "webview", feature = "compio-compat"))]
-                MarkdownPageEvent::ChooseFile => MainMessage::ChooseMarkdown,
-            },
-            self.clipboard => {},
-            self.menu_bar => {
-                ExampleMenuBarEvent::Push => MainMessage::PushToCombo,
-                ExampleMenuBarEvent::Pop => MainMessage::PopFromCombo,
-                ExampleMenuBarEvent::Show => MainMessage::ShowComboSelection,
-                #[cfg(feature = "compio-compat")]
-                ExampleMenuBarEvent::OpenFile => MainMessage::ChooseFile,
-                #[cfg(feature = "wgpu")]
-                ExampleMenuBarEvent::WgpuOption(v) => MainMessage::WgpuOption(v),
-            },
-            self.tool_bar => {
-                ExampleToolBarEvent::Push => MainMessage::PushToCombo,
-                ExampleToolBarEvent::Pop => MainMessage::PopFromCombo,
-                ExampleToolBarEvent::Show => MainMessage::ShowComboSelection,
-                #[cfg(feature = "compio-compat")]
-                ExampleToolBarEvent::OpenFile => MainMessage::ChooseFile,
-                #[cfg(feature = "wgpu")]
-                ExampleToolBarEvent::WgpuOption(v) => MainMessage::WgpuOption(v),
+        let quit_fut = async {
+            loop {
+                App::wait_quit_requested().await;
+                sender.post(MainMessage::QuitRequested);
             }
-        }
+        };
+        let children_fut = async {
+            start! {
+                sender,
+                self.window => {
+                    WindowEvent::Close => MainMessage::Close,
+                    WindowEvent::Resize => MainMessage::Redraw,
+                    WindowEvent::ThemeChanged => MainMessage::ThemeChanged,
+                    WindowEvent::ScaleFactorChanged(scale) => MainMessage::ScaleFactorChanged(scale),
+                },
+                self.tabview => {},
+                self.misc => {
+                    MiscPageEvent::ShowMessage(mb) => MainMessage::ShowMessage(mb),
+                    #[cfg(windows)]
+                    MiscPageEvent::ChooseBackdrop(b) => MainMessage::ChooseBackdrop(b),
+                    #[cfg(target_os = "macos")]
+                    MiscPageEvent::ChooseVibrancy(v) => MainMessage::ChooseVibrancy(v),
+                },
+                self.canvas_input => {},
+                self.canvas_perf => {},
+                self.fs => {
+                    #[cfg(feature = "compio-compat")]
+                    FsPageEvent::ChooseFile => MainMessage::ChooseFile,
+                    #[cfg(feature = "compio-compat")]
+                    FsPageEvent::SaveFile => MainMessage::ChooseSaveFile,
+                },
+                self.net => {},
+                self.gallery => {
+                    #[cfg(feature = "compio-compat")]
+                    GalleryPageEvent::ChooseFolder => MainMessage::ChooseFolder,
+                },
+                self.scroll => {
+                    ScrollViewPageEvent::ShowMessage(mb) => MainMessage::ShowMessage(mb),
+                },
+                self.plotters => {},
+                self.wgpu => {},
+                self.media => {
+                    #[cfg(feature = "media")]
+                    MediaPageEvent::ChooseFile => MainMessage::ChooseMedia,
+                    #[cfg(feature = "media")]
+                    MediaPageEvent::ShowMessage(mb) => MainMessage::ShowMessage(mb),
+                },
+                self.webview => {},
+                self.markdown => {
+                    #[cfg(all(feature = "webview", feature = "compio-compat"))]
+                    MarkdownPageEvent::ChooseFile => MainMessage::ChooseMarkdown,
+                },
+                self.clipboard => {},
+                self.menu_bar => {
+                    ExampleMenuBarEvent::Push => MainMessage::PushToCombo,
+                    ExampleMenuBarEvent::Pop => MainMessage::PopFromCombo,
+                    ExampleMenuBarEvent::Show => MainMessage::ShowComboSelection,
+                    #[cfg(feature = "compio-compat")]
+                    ExampleMenuBarEvent::OpenFile => MainMessage::ChooseFile,
+                    ExampleMenuBarEvent::Export => MainMessage::Export,
+                    ExampleMenuBarEvent::Preferences => MainMessage::Preferences,
+                    ExampleMenuBarEvent::BlockQuit(v) => MainMessage::SetBlockQuit(v),
+                    #[cfg(feature = "wgpu")]
+                    ExampleMenuBarEvent::WgpuOption(v) => MainMessage::WgpuOption(v),
+                },
+                self.tool_bar => {
+                    ExampleToolBarEvent::Push => MainMessage::PushToCombo,
+                    ExampleToolBarEvent::Pop => MainMessage::PopFromCombo,
+                    ExampleToolBarEvent::Show => MainMessage::ShowComboSelection,
+                    #[cfg(feature = "compio-compat")]
+                    ExampleToolBarEvent::OpenFile => MainMessage::ChooseFile,
+                    #[cfg(feature = "wgpu")]
+                    ExampleToolBarEvent::WgpuOption(v) => MainMessage::WgpuOption(v),
+                }
+            }
+        };
+        let ((), never) = futures_util::future::join(quit_fut, children_fut).await;
+        never
     }
 
     async fn update_children(&mut self) -> Result<bool> {
@@ -313,6 +332,46 @@ impl Component for MainModel {
                         _ => {}
                     }
                 }
+                Ok(false)
+            }
+            MainMessage::QuitRequested => {
+                if self.block_quit {
+                    App::reply_quit(false);
+                    MessageBox::new()
+                        .title("Quit Blocked")
+                        .message("Quit was blocked because 'Block Quit' is checked.")
+                        .style(MessageBoxStyle::Info)
+                        .buttons(MessageBoxButton::Ok)
+                        .show(&self.window)?
+                        .await?;
+                } else {
+                    App::reply_quit(true);
+                    sender.output(());
+                }
+                Ok(false)
+            }
+            MainMessage::SetBlockQuit(v) => {
+                self.block_quit = v;
+                Ok(false)
+            }
+            MainMessage::Export => {
+                MessageBox::new()
+                    .title("Export")
+                    .message("Export menu action triggered!")
+                    .style(MessageBoxStyle::Info)
+                    .buttons(MessageBoxButton::Ok)
+                    .show(&self.window)?
+                    .await?;
+                Ok(false)
+            }
+            MainMessage::Preferences => {
+                MessageBox::new()
+                    .title("Preferences")
+                    .message("Preferences menu action triggered!")
+                    .style(MessageBoxStyle::Info)
+                    .buttons(MessageBoxButton::Ok)
+                    .show(&self.window)?
+                    .await?;
                 Ok(false)
             }
             MainMessage::Redraw => Ok(true),

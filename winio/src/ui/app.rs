@@ -100,6 +100,44 @@ impl App {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// Wait for an application-level quit request (such as macOS `Cmd+Q` / Dock
+    /// Quit, Qt session shutdown `commitDataRequest`, a
+    /// [`StandardMenuItem::Quit`](winio_primitive::StandardMenuItem::Quit)
+    /// menu action, or an explicit [`App::request_quit`] call).
+    ///
+    /// After resolving any unsaved-work or active-job checks, call
+    /// [`App::reply_quit`] with `true` to allow termination or `false` to veto
+    /// it.
+    ///
+    /// ## Platform specific
+    /// * AppKit: Intercepts
+    ///   `NSApplicationDelegate::applicationShouldTerminate:` with
+    ///   `TerminateLater` while at least one caller is awaiting this future,
+    ///   and resolves it via `replyToApplicationShouldTerminate:` when
+    ///   [`App::reply_quit`] is called. If no caller is awaiting this future,
+    ///   AppKit terminates immediately without hanging.
+    /// * Qt: Signals on `QGuiApplication::commitDataRequest` and
+    ///   [`App::request_quit`].
+    /// * Other backends: Signals on [`App::request_quit`] and
+    ///   [`StandardMenuItem::Quit`](winio_primitive::StandardMenuItem::Quit).
+    pub async fn wait_quit_requested() {
+        sys::wait_quit_requested().await
+    }
+
+    /// Reply to a pending application quit request received from
+    /// [`App::wait_quit_requested`].
+    ///
+    /// Pass `true` to allow quitting or `false` to cancel/veto termination.
+    pub fn reply_quit(allow: bool) {
+        sys::reply_quit(allow);
+    }
+
+    /// Programmatically initiate an application quit request that flows through
+    /// the same quit-guard path as OS-initiated quit requests.
+    pub fn request_quit() {
+        sys::request_quit();
+    }
 }
 
 /// Builder for [`App`].

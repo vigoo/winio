@@ -1,6 +1,7 @@
 #include "qt.hpp"
 
 #include <QAbstractEventDispatcher>
+#include <QSessionManager>
 #include <QString>
 
 std::unique_ptr<WinioQtEventLoop> new_event_loop(rust::Vec<rust::String> args) {
@@ -61,6 +62,16 @@ void WinioQtEventLoop::unregisterFd() {
 
 void WinioQtEventLoop::setAppName(rust::Str name) {
     m_app.setDesktopFileName(QString::fromUtf8(name.data(), name.size()));
+}
+
+void WinioQtEventLoop::registerCommitData(rust::Fn<bool()> callback) {
+    QObject::connect(
+        &m_app, &QGuiApplication::commitDataRequest,
+        [callback](QSessionManager &manager) {
+            if (callback() && manager.allowsInteraction()) {
+                manager.cancel();
+            }
+        });
 }
 
 void event_loop_wake_up() {

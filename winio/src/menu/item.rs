@@ -1,7 +1,7 @@
 use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
 use winio_handle::BorrowedMenuContainer;
-use winio_primitive::{Enable, Failable, TextWidget};
+use winio_primitive::{Enable, Failable, Shortcut, StandardMenuItem, TextWidget};
 
 use crate::{
     sys,
@@ -40,6 +40,55 @@ impl MenuItem {
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
         self.inner.set_icon(icon.map(|icon| &icon.0))
     }
+
+    /// Get the keyboard shortcut bound to this menu item, if any.
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        self.inner.shortcut()
+    }
+
+    /// Set or clear the keyboard shortcut bound to this menu item.
+    ///
+    /// ## Platform specific
+    /// * Win32: Formats the shortcut label onto the menu item text and
+    ///   registers a window `HACCEL` accelerator (Win32 `HACCEL` does not
+    ///   support `Modifiers::META`).
+    /// * WinUI: Registers a `KeyboardAccelerator` on the `MenuFlyoutItem`.
+    /// * AppKit: Sets `NSMenuItem` key equivalent and modifier mask.
+    /// * Qt: Sets `QAction::setShortcut` with `Qt::WindowShortcut` context.
+    /// * GTK: Sets the `"accel"` menu attribute and registers a window
+    ///   `ShortcutController` entry.
+    /// * UIKit / Android: Stores the shortcut; hardware key dispatch varies by
+    ///   platform.
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        self.inner.set_shortcut(shortcut)
+    }
+
+    /// Configure this item as a standard platform menu action (such as Cut,
+    /// Copy, Paste, Preferences, or Quit).
+    ///
+    /// Sets the default label if the item text is currently empty and sets the
+    /// default shortcut if none is configured.
+    ///
+    /// ## Platform specific
+    /// * AppKit: Connects standard responder items (`Cut`, `Copy`, `Paste`,
+    ///   `SelectAll`, `Undo`, `Redo`, `Hide`, `HideOthers`, `ShowAll`,
+    ///   `Minimize`, `Zoom`, `Quit`) to nil-targeted AppKit responder selectors
+    ///   (`terminate:` invokes the app quit guard). `Preferences` remains wired
+    ///   to [`MenuItemEvent::Click`].
+    /// * Other backends: Applies default label and shortcut; `Quit` invokes
+    ///   [`App::request_quit`](crate::ui::App::request_quit) when clicked in
+    ///   addition to emitting [`MenuItemEvent::Click`].
+    pub fn set_standard_role(&mut self, role: StandardMenuItem) -> Result<()> {
+        if self.text()?.is_empty() {
+            self.set_text(role.default_label())?;
+        }
+        if self.shortcut()?.is_none()
+            && let Some(shortcut) = role.default_shortcut()
+        {
+            self.set_shortcut(Some(shortcut))?;
+        }
+        self.inner.set_standard_role(role)
+    }
 }
 
 /// Events of [`MenuItem`].
@@ -56,6 +105,10 @@ pub enum MenuItemEvent {
 pub enum MenuItemMessage {
     /// The text has been changed.
     SetText(String),
+    /// Enable or disable the menu item.
+    SetEnabled(bool),
+    /// Set or clear the keyboard shortcut.
+    SetShortcut(Option<Shortcut>),
 }
 
 impl Component for MenuItem {
@@ -84,6 +137,14 @@ impl Component for MenuItem {
         match message {
             MenuItemMessage::SetText(text) => {
                 self.set_text(text)?;
+                Ok(true)
+            }
+            MenuItemMessage::SetEnabled(enabled) => {
+                self.set_enabled(enabled)?;
+                Ok(true)
+            }
+            MenuItemMessage::SetShortcut(shortcut) => {
+                self.set_shortcut(shortcut)?;
                 Ok(true)
             }
         }

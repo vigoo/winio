@@ -18,6 +18,7 @@ use objc2_ui_kit::{
 use slab::Slab;
 use winio_callback::Callback;
 use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuContainer, BorrowedMenuItem};
+use winio_primitive::{Shortcut, StandardMenuItem};
 
 use crate::{GlobalRuntime, Image, Result, catch};
 
@@ -34,6 +35,9 @@ pub use item::*;
 
 mod popup;
 pub use popup::*;
+
+mod popup_menu;
+pub use popup_menu::*;
 
 mod check;
 pub use check::*;
@@ -65,6 +69,8 @@ struct MenuNode {
     icon: Option<Retained<UIImage>>,
     enabled: bool,
     checked: bool,
+    shortcut: Option<Shortcut>,
+    is_quit: bool,
     click: Rc<Callback>,
     parent: Option<usize>,
     children: Vec<usize>,
@@ -139,6 +145,19 @@ impl MenuNodeRef {
         system::rebuild();
     }
 
+    pub fn shortcut(&self) -> Option<Shortcut> {
+        self.with(|node| node.shortcut).flatten()
+    }
+
+    pub fn set_shortcut(&self, shortcut: Option<Shortcut>) {
+        self.with_mut(|node| node.shortcut = shortcut);
+        system::rebuild();
+    }
+
+    pub fn set_standard_role(&self, role: StandardMenuItem) {
+        self.with_mut(|node| node.is_quit = role == StandardMenuItem::Quit);
+    }
+
     pub async fn wait_click(&self) {
         let click = match self.with(|node| node.click.clone()) {
             Some(click) => click,
@@ -175,6 +194,8 @@ fn insert_node(kind: NodeKind, parent: Option<usize>) -> usize {
             icon: None,
             enabled: true,
             checked: false,
+            shortcut: None,
+            is_quit: false,
             click: Rc::new(Callback::new()),
             parent,
             children: Vec::new(),
@@ -210,8 +231,15 @@ fn remove_node(key: usize) {
 fn signal_click(key: usize) {
     // Clone the callback out first: signaling runs the runtime, which must not
     // happen under the borrow of the slab.
-    let click = NODES.with_borrow(|nodes| nodes.get(key).map(|node| node.click.clone()));
-    if let Some(click) = click {
+    let info = NODES.with_borrow(|nodes| {
+        nodes
+            .get(key)
+            .map(|node| (node.click.clone(), node.is_quit))
+    });
+    if let Some((click, is_quit)) = info {
+        if is_quit {
+            crate::request_quit();
+        }
         click.signal::<GlobalRuntime>(());
     }
 }

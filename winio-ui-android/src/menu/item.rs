@@ -1,4 +1,5 @@
 use winio_handle::AsMenuContainer;
+use winio_primitive::{Shortcut, StandardMenuItem};
 
 use crate::{
     Image, Result,
@@ -38,6 +39,18 @@ impl MenuItem {
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
         vm_exec(|env| self.inner.set_icon(env, icon))
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        self.inner.shortcut()
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        self.inner.set_shortcut(shortcut)
+    }
+
+    pub fn set_standard_role(&mut self, role: StandardMenuItem) -> Result<()> {
+        self.inner.set_standard_role(role)
     }
 
     pub async fn wait_click(&self) {

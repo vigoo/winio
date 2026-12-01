@@ -23,6 +23,15 @@ pub struct CanvasInputPage {
     focus_button: Child<Button>,
     status_label: Child<Label>,
     canvas: Child<Canvas>,
+    context_menu: Child<PopupMenu>,
+    cm_reset_item: Child<MenuItem>,
+    cm_zoom_submenu: Child<PopupMenuItem>,
+    cm_zoom_group: Child<RadioGroup<RadioMenuItem>>,
+    #[allow(dead_code)]
+    cm_sep_item: Child<SeparatorMenuItem>,
+    cm_crosshair_item: Child<CheckMenuItem>,
+    #[allow(dead_code)]
+    cm_disabled_item: Child<MenuItem>,
     selected_cursor: CursorShape,
     focused: bool,
     hovered: bool,
@@ -31,8 +40,10 @@ pub struct CanvasInputPage {
     pan_start: Vector,
     pan: Vector,
     zoom: f64,
+    show_crosshair: bool,
     pointer_pos: Option<Point>,
     last_context_menu: Option<Point>,
+    context_menu_dismiss_count: usize,
     last_event: String,
     last_key: String,
 }
@@ -54,6 +65,10 @@ pub enum CanvasInputPageMessage {
     FocusIn,
     FocusOut,
     ContextMenu(Point),
+    ContextMenuResetView,
+    ContextMenuZoom(Option<usize>),
+    ContextMenuCrosshair(bool),
+    ContextMenuDismissed,
 }
 
 impl Component for CanvasInputPage {
@@ -62,7 +77,7 @@ impl Component for CanvasInputPage {
     type Init<'a> = &'a TabView;
     type Message = CanvasInputPageMessage;
 
-    async fn init(init: Self::Init<'_>, _sender: &ComponentSender<Self>) -> Result<Self> {
+    async fn init(init: Self::Init<'_>, sender: &ComponentSender<Self>) -> Result<Self> {
         init! {
             window: TabViewItem = (init) => {
                 text: "Canvas Input",
@@ -72,10 +87,45 @@ impl Component for CanvasInputPage {
                 text: "Focus Canvas",
             },
             status_label: Label = (&window) => {
-                text: "Hover, click, drag outside bounds, scroll, right-click, or type in the canvas.",
+                text: "Hover, click, drag outside bounds, scroll, right-click for popup menu, or type in the canvas.",
             },
             canvas: Canvas = (&window),
+            context_menu: PopupMenu = (()),
+            cm_reset_item: MenuItem = (&context_menu) => {
+                text: "Reset View",
+            },
+            cm_zoom_submenu: PopupMenuItem = (&context_menu) => {
+                text: "Zoom Preset",
+            },
+            cm_zoom_50: RadioMenuItem = (&cm_zoom_submenu) => {
+                text: "50%",
+            },
+            cm_zoom_100: RadioMenuItem = (&cm_zoom_submenu) => {
+                text: "100%",
+            },
+            cm_zoom_200: RadioMenuItem = (&cm_zoom_submenu) => {
+                text: "200%",
+            },
+            cm_zoom_group: RadioGroup<RadioMenuItem> = ([cm_zoom_50, cm_zoom_100, cm_zoom_200]) => {
+                selection: 1,
+            },
+            cm_sep_item: SeparatorMenuItem = (&context_menu),
+            cm_crosshair_item: CheckMenuItem = (&context_menu) => {
+                text: "Show Crosshair",
+                checked: true,
+            },
+            cm_disabled_item: MenuItem = (&context_menu) => {
+                text: "Disabled Action",
+                enabled: false,
+            },
         }
+        cm_zoom_group
+            .selection_prop()?
+            .bind(sender, CanvasInputPageMessage::ContextMenuZoom);
+        cm_crosshair_item
+            .checked_prop()?
+            .bind(sender, CanvasInputPageMessage::ContextMenuCrosshair);
+
         for (name, _) in CURSORS {
             cursor_combo.push(name)?;
         }
@@ -88,6 +138,13 @@ impl Component for CanvasInputPage {
             focus_button,
             status_label,
             canvas,
+            context_menu,
+            cm_reset_item,
+            cm_zoom_submenu,
+            cm_zoom_group,
+            cm_sep_item,
+            cm_crosshair_item,
+            cm_disabled_item,
             selected_cursor: CursorShape::OpenHand,
             focused: false,
             hovered: false,
@@ -96,8 +153,10 @@ impl Component for CanvasInputPage {
             pan_start: Vector::zero(),
             pan: Vector::zero(),
             zoom: 1.0,
+            show_crosshair: true,
             pointer_pos: None,
             last_context_menu: None,
+            context_menu_dismiss_count: 0,
             last_event: "Ready".to_string(),
             last_key: "None".to_string(),
         })
@@ -114,6 +173,15 @@ impl Component for CanvasInputPage {
                 ButtonEvent::Click => CanvasInputPageMessage::RequestFocus,
             },
             self.status_label => {},
+            self.context_menu => {
+                PopupMenuEvent::Dismissed => CanvasInputPageMessage::ContextMenuDismissed,
+            },
+            self.cm_reset_item => {
+                MenuItemEvent::Click => CanvasInputPageMessage::ContextMenuResetView,
+            },
+            self.cm_zoom_submenu => {},
+            self.cm_zoom_group => {},
+            self.cm_crosshair_item => {},
             self.canvas => {
                 CanvasEvent::MouseMove(ev) => CanvasInputPageMessage::MouseMove(ev),
                 CanvasEvent::MouseEnter => CanvasInputPageMessage::MouseEnter,
@@ -137,6 +205,11 @@ impl Component for CanvasInputPage {
             self.cursor_combo,
             self.focus_button,
             self.status_label,
+            self.context_menu,
+            self.cm_reset_item,
+            self.cm_zoom_submenu,
+            self.cm_zoom_group,
+            self.cm_crosshair_item,
             self.canvas
         )
     }
@@ -265,6 +338,35 @@ impl Component for CanvasInputPage {
                 self.last_context_menu = Some(p);
                 self.last_event = format!("ContextMenu at ({:.1}, {:.1})", p.x, p.y);
                 self.status_label.set_text(&self.last_event)?;
+                self.context_menu.popup_on_widget(&self.canvas, p)?;
+                Ok(true)
+            }
+            CanvasInputPageMessage::ContextMenuResetView => {
+                self.pan = Vector::zero();
+                self.zoom = 1.0;
+                self.cm_zoom_group.set_selection(1)?;
+                self.last_event = "PopupMenu: Reset View".to_string();
+                self.status_label.set_text(&self.last_event)?;
+                Ok(true)
+            }
+            CanvasInputPageMessage::ContextMenuZoom(idx) => {
+                self.zoom = match idx {
+                    Some(0) => 0.5,
+                    Some(2) => 2.0,
+                    _ => 1.0,
+                };
+                self.last_event = format!("PopupMenu: Zoom {:.0}%", self.zoom * 100.0);
+                self.status_label.set_text(&self.last_event)?;
+                Ok(true)
+            }
+            CanvasInputPageMessage::ContextMenuCrosshair(show) => {
+                self.show_crosshair = show;
+                self.last_event = format!("PopupMenu: Show Crosshair = {show}");
+                self.status_label.set_text(&self.last_event)?;
+                Ok(true)
+            }
+            CanvasInputPageMessage::ContextMenuDismissed => {
+                self.context_menu_dismiss_count += 1;
                 Ok(true)
             }
         }
@@ -336,7 +438,9 @@ impl Component for CanvasInputPage {
         )?;
 
         // Draw crosshair at current pointer location
-        if let Some(pos) = self.pointer_pos {
+        if self.show_crosshair
+            && let Some(pos) = self.pointer_pos
+        {
             let guide_pen = BrushPen::new(SolidColorBrush::new(colors.separator), 1.0);
             ctx.draw_line(
                 &guide_pen,
@@ -358,9 +462,15 @@ impl Component for CanvasInputPage {
 
         // Draw status overlay
         let info = format!(
-            "Focused: {} | Hovered: {} | Dragging: {} | Pan: ({:.0}, {:.0}) | Double-click \
-             resets\nKey: {}",
-            self.focused, self.hovered, self.dragging, self.pan.x, self.pan.y, self.last_key
+            "Focused: {} | Hovered: {} | Dragging: {} | Pan: ({:.0}, {:.0}) | Menu closes: \
+             {}\nKey: {}",
+            self.focused,
+            self.hovered,
+            self.dragging,
+            self.pan.x,
+            self.pan.y,
+            self.context_menu_dismiss_count,
+            self.last_key
         );
         ctx.draw_str(
             &text_brush,

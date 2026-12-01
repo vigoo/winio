@@ -1,6 +1,6 @@
 use std::fmt::Debug;
 
-use winio_handle::AsWindow;
+use winio_handle::{AsWindow, BorrowedMenuContainer};
 
 use crate::{
     Error, Result,
@@ -39,5 +39,9 @@ impl MenuBar {
 
     pub(crate) fn menu_bar(&self) -> *mut QMenuBar {
         self.menu_bar.0
+    }
+
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
+        None
     }
 }

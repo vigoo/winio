@@ -1,5 +1,5 @@
 use inherit_methods_macro::inherit_methods;
-use winio_handle::AsWindow;
+use winio_handle::{AsWindow, BorrowedMenuContainer};
 
 use crate::{Result, menu::MenuHandle, not_impl};
 
@@ -11,6 +11,10 @@ pub struct MenuBar {
 #[inherit_methods(from = "self.handle")]
 impl MenuBar {
     pub fn new(_parent: impl AsWindow) -> Result<Self> {
+        not_impl()
+    }
+
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
         not_impl()
     }
 

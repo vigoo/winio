@@ -30,6 +30,7 @@ mod bindings {
         type QMenu;
         type QAction;
         type QActionGroup;
+        type MenuConnection;
         type QActionPointer = super::QActionPointer;
 
         unsafe fn action_weak(action: *mut QAction) -> QActionPointer;
@@ -54,6 +55,28 @@ mod bindings {
 
         fn action_set_icon(action: Pin<&mut QAction>, icon: &QImage) -> Result<()>;
         fn action_clear_icon(action: Pin<&mut QAction>) -> Result<()>;
+        fn action_set_shortcut(action: Pin<&mut QAction>, seq: &str) -> Result<()>;
+        fn action_clear_shortcut(action: Pin<&mut QAction>) -> Result<()>;
+
+        fn new_popup_menu() -> Result<*mut QMenu>;
+        unsafe fn destroy_popup_menu(menu: *mut QMenu);
+        unsafe fn menu_connect_about_to_hide(
+            menu: Pin<&mut QMenu>,
+            callback: unsafe fn(*const u8),
+            data: *const u8,
+        ) -> Result<UniquePtr<MenuConnection>>;
+        unsafe fn menu_popup_at_window(
+            menu: *mut QMenu,
+            window: *mut QWidget,
+            x: f64,
+            y: f64,
+        ) -> Result<()>;
+        unsafe fn menu_popup_at_widget(
+            menu: *mut QMenu,
+            widget: *mut QWidget,
+            x: f64,
+            y: f64,
+        ) -> Result<()>;
 
         unsafe fn menu_bar_add_menu(menu_bar: *mut QMenuBar) -> Result<*mut QMenu>;
         unsafe fn menu_add_menu(menu: *mut QMenu) -> Result<*mut QMenu>;
@@ -72,7 +95,7 @@ mod bindings {
             action: Pin<&mut QAction>,
             callback: unsafe fn(*const u8),
             data: *const u8,
-        ) -> Result<()>;
+        ) -> Result<UniquePtr<MenuConnection>>;
 
         unsafe fn action_remove_from_parent(action: *mut QAction);
     }

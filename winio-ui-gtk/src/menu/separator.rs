@@ -4,8 +4,8 @@ use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuItem};
 use crate::{
     Result,
     menu::{
-        SECTION_DATA, menu_item_position, menu_key, register_menu_item, unregister_menu_item,
-        unregister_menu_item_by_key,
+        SECTION_DATA, copy_shortcut_controller, menu_item_position, menu_key, register_menu_item,
+        unregister_menu_item, unregister_menu_item_by_key,
     },
 };
 
@@ -29,6 +29,7 @@ impl SeparatorMenuItem {
         let parent = parent.as_menu_container().to_gtk();
 
         let section = gio::Menu::new();
+        copy_shortcut_controller(parent, &section);
         let item = gio::MenuItem::new_section(None, &section);
         let parent_key = menu_key(parent);
         parent.append_item(&item);

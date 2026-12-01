@@ -52,6 +52,17 @@ impl App {
     }
 }
 
+pub async fn wait_quit_requested() {
+    let cb = QUIT_CALLBACK.with(Rc::clone);
+    cb.wait().await;
+}
+
+pub fn reply_quit(_allow: bool) {}
+
+pub fn request_quit() {
+    QUIT_CALLBACK.with(|cb| cb.signal::<crate::GlobalRuntime>(()));
+}
+
 fn dispatcher_waker() -> Waker {
     unsafe { Waker::from_raw(dispatcher_raw_waker()) }
 }
@@ -87,6 +98,7 @@ unsafe fn dispatcher_drop(_: *const ()) {}
 thread_local! {
     pub(crate) static RESIZE_SLAB: RefCell<Slab<Rc<Callback>>> = const { RefCell::new(Slab::new()) };
     pub(crate) static MOVE_SLAB: RefCell<Slab<Rc<Callback>>> = const { RefCell::new(Slab::new()) };
+    static QUIT_CALLBACK: Rc<Callback<()>> = Rc::new(Callback::new());
 }
 
 pub(crate) fn signal_resize<R: Runnable>() -> bool {

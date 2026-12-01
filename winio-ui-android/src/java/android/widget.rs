@@ -305,11 +305,18 @@ jni::bind_java_type! {
 }
 
 jni::bind_java_type! {
+    pub PopupMenuOnDismissListener => "android.widget.PopupMenu$OnDismissListener",
+}
+
+impl_listener!(PopupMenuOnDismissListener);
+
+jni::bind_java_type! {
     pub PopupMenu => android.widget.PopupMenu,
     type_map {
         Context => android.content.Context,
         View => android.view.View,
         Menu => android.view.Menu,
+        PopupMenuOnDismissListener => "android.widget.PopupMenu$OnDismissListener",
     },
     constructors {
         fn new(context: &Context, anchor: &View),
@@ -317,6 +324,8 @@ jni::bind_java_type! {
     methods {
         fn get_menu() -> Menu,
         fn show(),
+        fn dismiss(),
+        fn set_on_dismiss_listener(listener: &PopupMenuOnDismissListener),
     },
 }
 

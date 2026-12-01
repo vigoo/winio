@@ -1,7 +1,7 @@
 use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender, Prop, PropSource};
 use winio_handle::BorrowedMenuContainer;
-use winio_primitive::{Enable, Failable, TextWidget};
+use winio_primitive::{Enable, Failable, Shortcut, TextWidget};
 
 use crate::{
     sys,
@@ -52,6 +52,12 @@ impl CheckMenuItem {
     pub fn checked_prop(&mut self) -> Result<Prop<'_, bool>> {
         Ok(self.checked_prop.as_prop(self.is_checked()?))
     }
+
+    /// Get the keyboard shortcut bound to this check menu item, if any.
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    /// Set or clear the keyboard shortcut bound to this check menu item.
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
 }
 
 /// Events of [`CheckMenuItem`].
@@ -73,6 +79,10 @@ pub enum CheckMenuItemMessage {
     SetChecked(bool),
     /// The text has been changed.
     SetText(String),
+    /// Enable or disable the check menu item.
+    SetEnabled(bool),
+    /// Set or clear the keyboard shortcut.
+    SetShortcut(Option<Shortcut>),
 }
 
 impl Component for CheckMenuItem {
@@ -115,6 +125,14 @@ impl Component for CheckMenuItem {
             }
             CheckMenuItemMessage::SetText(text) => {
                 self.set_text(text)?;
+                Ok(true)
+            }
+            CheckMenuItemMessage::SetEnabled(enabled) => {
+                self.set_enabled(enabled)?;
+                Ok(true)
+            }
+            CheckMenuItemMessage::SetShortcut(shortcut) => {
+                self.set_shortcut(shortcut)?;
                 Ok(true)
             }
         }

@@ -1,7 +1,7 @@
 use std::{
     cell::RefCell,
     future::Future,
-    sync::Mutex,
+    sync::{Arc, Mutex, OnceLock},
     task::{RawWaker, RawWakerVTable, Waker},
 };
 
@@ -11,6 +11,7 @@ use android_activity::{MainEvent, PollEvent};
 use compio_log::debug;
 use jni::{Env, objects::JObject, refs::Global, vm::JavaVM};
 use ndk_sys::{ALooper, ALooper_acquire, ALooper_forThread, ALooper_release, ALooper_wake};
+use winio_callback::SyncCallback;
 use winio_pollable::MainTask;
 
 use crate::{
@@ -69,7 +70,30 @@ impl App {
     }
 }
 
+pub async fn wait_quit_requested() {
+    let cb = quit_callback();
+    cb.wait().await;
+}
+
+pub fn reply_quit(allow: bool) {
+    if allow {
+        let _ = vm_exec(|env| -> Result<()> {
+            current_activity(env)?.finish(env)?;
+            Ok(())
+        });
+    }
+}
+
+pub fn request_quit() {
+    quit_callback().signal::<AndroidRuntime>(());
+}
+
 static APP: Mutex<Option<AndroidApp>> = Mutex::new(None);
+static QUIT_CALLBACK: OnceLock<Arc<SyncCallback>> = OnceLock::new();
+
+fn quit_callback() -> &'static Arc<SyncCallback> {
+    QUIT_CALLBACK.get_or_init(|| Arc::new(SyncCallback::new()))
+}
 
 thread_local! {
     static MAIN_TASK: RefCell<Option<MainTask>> = const { RefCell::new(None) };

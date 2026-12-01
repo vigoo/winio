@@ -1,20 +1,64 @@
+use std::cell::Cell;
+
 use inherit_methods_macro::inherit_methods;
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, available, define_class, msg_send,
     rc::{Allocated, Retained, Weak},
+    runtime::ProtocolObject,
     sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSMenu, NSMenuItem,
+    NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSMenu,
+    NSMenuDelegate, NSMenuItem, NSMenuItemValidation, NSView,
 };
-use objc2_foundation::{NSInteger, NSObject, NSString};
+use objc2_foundation::{NSInteger, NSObject, NSObjectProtocol, NSString};
 use winio_callback::Callback;
 use winio_handle::{
-    AsMenuContainer, AsMenuItem, AsWindow, BorrowedMenuContainer, BorrowedMenuItem,
+    AsMenuContainer, AsMenuItem, AsWidget, AsWindow, BorrowedMenuContainer, BorrowedMenuItem,
 };
 use winio_pollable::GlobalRuntime;
+use winio_primitive::{KeyCode, Modifiers, Point, Shortcut, StandardMenuItem};
 
-use crate::{Error, Image, Result, catch, from_nsstring};
+use crate::{Error, Image, Result, catch, from_cgsize, from_nsstring, to_cgpoint, transform_point};
+
+fn shortcut_to_appkit(shortcut: Shortcut) -> Option<(String, NSEventModifierFlags)> {
+    let key = match shortcut.key {
+        KeyCode::Char(c) => c.to_lowercase().to_string(),
+        KeyCode::Enter => "\r".to_string(),
+        KeyCode::Esc => "\u{001B}".to_string(),
+        KeyCode::Backspace => "\u{007F}".to_string(),
+        KeyCode::Tab => "\t".to_string(),
+        KeyCode::Up => "\u{F700}".to_string(),
+        KeyCode::Down => "\u{F701}".to_string(),
+        KeyCode::Left => "\u{F702}".to_string(),
+        KeyCode::Right => "\u{F703}".to_string(),
+        KeyCode::F(n @ 1..=35) => char::from_u32(0xF704 + u32::from(n - 1))?.to_string(),
+        KeyCode::Insert => "\u{F727}".to_string(),
+        KeyCode::Delete => "\u{F728}".to_string(),
+        KeyCode::Home => "\u{F729}".to_string(),
+        KeyCode::End => "\u{F72B}".to_string(),
+        KeyCode::PageUp => "\u{F72C}".to_string(),
+        KeyCode::PageDown => "\u{F72D}".to_string(),
+        KeyCode::PrintScreen => "\u{F72E}".to_string(),
+        KeyCode::Pause => "\u{F730}".to_string(),
+        KeyCode::Clear => "\u{F739}".to_string(),
+        _ => return None,
+    };
+    let mut flags = NSEventModifierFlags::empty();
+    if shortcut.modifiers.contains(Modifiers::CONTROL) {
+        flags |= NSEventModifierFlags::Control;
+    }
+    if shortcut.modifiers.contains(Modifiers::ALT) {
+        flags |= NSEventModifierFlags::Option;
+    }
+    if shortcut.modifiers.contains(Modifiers::SHIFT) {
+        flags |= NSEventModifierFlags::Shift;
+    }
+    if shortcut.modifiers.contains(Modifiers::META) {
+        flags |= NSEventModifierFlags::Command;
+    }
+    Some((key, flags))
+}
 
 #[derive(Debug)]
 pub(crate) struct MenuBase {
@@ -40,6 +84,9 @@ impl AsMenuContainer for MenuBase {
 #[derive(Debug)]
 pub struct MenuBar {
     inner: MenuBase,
+    #[allow(dead_code)]
+    app_menu_item: Retained<NSMenuItem>,
+    app_menu: MenuBase,
 }
 
 impl MenuBar {
@@ -50,10 +97,23 @@ impl MenuBar {
             return Err(Error::MenuBarExists);
         }
         let inner = MenuBase::new()?;
-        catch(|| {
+        let app_menu = MenuBase::new()?;
+        let app_menu_item = catch(|| {
+            let item = NSMenuItem::new(mtm);
+            item.setSubmenu(Some(&app_menu.inner));
+            inner.inner.addItem(&item);
             app.setMainMenu(Some(&inner.inner));
+            item
         })?;
-        Ok(Self { inner })
+        Ok(Self {
+            inner,
+            app_menu_item,
+            app_menu,
+        })
+    }
+
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
+        Some(self.app_menu.as_menu_container())
     }
 
     pub fn is_visible(&self) -> Result<bool> {
@@ -79,11 +139,123 @@ impl MenuBar {
     }
 }
 
+impl Drop for MenuBar {
+    fn drop(&mut self) {
+        let _ = catch(|| {
+            let app = NSApplication::sharedApplication(self.inner.inner.mtm());
+            if let Some(menu) = app.mainMenu()
+                && menu == self.inner.inner
+            {
+                app.setMainMenu(None);
+            }
+        });
+    }
+}
+
+#[derive(Debug, Default)]
+struct PopupMenuDelegateIvars {
+    dismiss: Callback,
+}
+
+define_class! {
+    #[unsafe(super(NSObject))]
+    #[name = "WinioPopupMenuDelegate"]
+    #[ivars = PopupMenuDelegateIvars]
+    #[thread_kind = MainThreadOnly]
+    #[derive(Debug)]
+    struct PopupMenuDelegate;
+
+    #[allow(non_snake_case)]
+    impl PopupMenuDelegate {
+        #[unsafe(method_id(init))]
+        fn init(this: Allocated<Self>) -> Option<Retained<Self>> {
+            let this = this.set_ivars(PopupMenuDelegateIvars::default());
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    unsafe impl NSObjectProtocol for PopupMenuDelegate {}
+
+    #[allow(non_snake_case)]
+    unsafe impl NSMenuDelegate for PopupMenuDelegate {
+        #[unsafe(method(menuDidClose:))]
+        fn menuDidClose(&self, _menu: &NSMenu) {
+            self.ivars().dismiss.signal::<GlobalRuntime>(());
+        }
+    }
+}
+
+impl PopupMenuDelegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        unsafe { msg_send![mtm.alloc::<Self>(), init] }
+    }
+}
+
+#[derive(Debug)]
+pub struct PopupMenu {
+    inner: MenuBase,
+    delegate: Retained<PopupMenuDelegate>,
+}
+
+impl PopupMenu {
+    pub fn new() -> Result<Self> {
+        let mtm = MainThreadMarker::new().ok_or(Error::NotMainThread)?;
+        let inner = MenuBase::new()?;
+        let delegate = catch(|| {
+            let delegate = PopupMenuDelegate::new(mtm);
+            let del_obj = ProtocolObject::from_ref(&*delegate);
+            inner.inner.setDelegate(Some(del_obj));
+            delegate
+        })?;
+        Ok(Self { inner, delegate })
+    }
+
+    fn popup_in_view(&self, view: &NSView, pos: Point) -> Result<()> {
+        catch(|| {
+            let pt = if view.isFlipped() {
+                to_cgpoint(pos)
+            } else {
+                transform_point(from_cgsize(view.bounds().size), pos)
+            };
+            let _ =
+                self.inner
+                    .inner
+                    .popUpMenuPositioningItem_atLocation_inView(None, pt, Some(view));
+        })
+    }
+
+    pub fn popup_on_window(&self, window: impl AsWindow, pos: Point) -> Result<()> {
+        let view =
+            catch(|| window.as_window().as_app_kit().contentView())?.ok_or(Error::NullPointer)?;
+        self.popup_in_view(&view, pos)
+    }
+
+    pub fn popup_on_widget(&self, widget: impl AsWidget, pos: Point) -> Result<()> {
+        let view = widget.as_widget().as_app_kit();
+        self.popup_in_view(view, pos)
+    }
+
+    pub async fn wait_dismissed(&self) {
+        self.delegate.ivars().dismiss.wait().await;
+    }
+}
+
+impl Drop for PopupMenu {
+    fn drop(&mut self) {
+        let _ = catch(|| {
+            self.inner.inner.setDelegate(None);
+        });
+    }
+}
+
+winio_handle::impl_as_menu_container!(PopupMenu, inner);
+
 #[derive(Debug)]
 struct MenuItemBase {
     parent: Weak<NSMenu>,
     inner: Retained<NSMenuItem>,
     delegate: Retained<MenuItemDelegate>,
+    shortcut: Option<Shortcut>,
 }
 
 impl MenuItemBase {
@@ -102,15 +274,17 @@ impl MenuItemBase {
                 parent: Weak::new(parent),
                 inner,
                 delegate,
+                shortcut: None,
             }
         })
     }
 
     pub fn is_enabled(&self) -> Result<bool> {
-        catch(|| self.inner.isEnabled())
+        Ok(self.delegate.ivars().enabled.get())
     }
 
     pub fn set_enabled(&mut self, enabled: bool) -> Result<()> {
+        self.delegate.ivars().enabled.set(enabled);
         catch(|| self.inner.setEnabled(enabled))
     }
 
@@ -121,6 +295,52 @@ impl MenuItemBase {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()> {
         catch(|| {
             self.inner.setTitle(&NSString::from_str(s.as_ref()));
+        })
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        Ok(self.shortcut)
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        self.shortcut = shortcut;
+        catch(|| match shortcut.and_then(shortcut_to_appkit) {
+            Some((key, mask)) => {
+                self.inner.setKeyEquivalent(&NSString::from_str(&key));
+                self.inner.setKeyEquivalentModifierMask(mask);
+            }
+            None => {
+                self.inner.setKeyEquivalent(&NSString::from_str(""));
+                self.inner
+                    .setKeyEquivalentModifierMask(NSEventModifierFlags::empty());
+            }
+        })
+    }
+
+    pub fn set_standard_role(&mut self, role: StandardMenuItem) -> Result<()> {
+        catch(|| unsafe {
+            let selector = match role {
+                StandardMenuItem::Quit => Some(sel!(terminate:)),
+                StandardMenuItem::Hide => Some(sel!(hide:)),
+                StandardMenuItem::HideOthers => Some(sel!(hideOtherApplications:)),
+                StandardMenuItem::ShowAll => Some(sel!(unhideAllApplications:)),
+                StandardMenuItem::Cut => Some(sel!(cut:)),
+                StandardMenuItem::Copy => Some(sel!(copy:)),
+                StandardMenuItem::Paste => Some(sel!(paste:)),
+                StandardMenuItem::SelectAll => Some(sel!(selectAll:)),
+                StandardMenuItem::Undo => Some(sel!(undo:)),
+                StandardMenuItem::Redo => Some(sel!(redo:)),
+                StandardMenuItem::Minimize => Some(sel!(performMiniaturize:)),
+                StandardMenuItem::Zoom => Some(sel!(performZoom:)),
+                StandardMenuItem::Preferences => None,
+            };
+            if let Some(selector) = selector {
+                self.inner.setTarget(None);
+                self.inner.setAction(Some(selector));
+            } else {
+                self.inner.setTarget(Some(&self.delegate));
+                self.inner.setAction(Some(sel!(onAction)));
+            }
         })
     }
 
@@ -180,9 +400,19 @@ impl AsMenuItem for MenuItemBase {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct MenuItemDelegateIvars {
     action: Callback,
+    enabled: Cell<bool>,
+}
+
+impl Default for MenuItemDelegateIvars {
+    fn default() -> Self {
+        Self {
+            action: Callback::default(),
+            enabled: Cell::new(true),
+        }
+    }
 }
 
 define_class! {
@@ -204,6 +434,16 @@ define_class! {
         #[unsafe(method(onAction))]
         unsafe fn onAction(&self) {
             self.ivars().action.signal::<GlobalRuntime>(());
+        }
+    }
+
+    unsafe impl NSObjectProtocol for MenuItemDelegate {}
+
+    #[allow(non_snake_case)]
+    unsafe impl NSMenuItemValidation for MenuItemDelegate {
+        #[unsafe(method(validateMenuItem:))]
+        fn validateMenuItem(&self, _menu_item: &NSMenuItem) -> bool {
+            self.ivars().enabled.get()
         }
     }
 }
@@ -264,6 +504,12 @@ impl MenuItem {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
+
+    pub fn set_standard_role(&mut self, role: StandardMenuItem) -> Result<()>;
 
     pub async fn wait_click(&self) {
         self.inner.wait_click().await
@@ -329,6 +575,10 @@ impl CheckMenuItem {
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()>;
 
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
+
     pub async fn wait_click(&self) {
         self.inner.wait_click().await;
         if let Ok(checked) = self.is_checked() {
@@ -363,6 +613,10 @@ impl RadioMenuItem {
     pub fn is_checked(&self) -> Result<bool>;
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()>;
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
 
     pub async fn wait_click(&self) {
         self.inner.wait_click().await;

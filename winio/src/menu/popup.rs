@@ -56,6 +56,8 @@ pub enum PopupMenuItemEvent {}
 pub enum PopupMenuItemMessage {
     /// Set the text.
     SetText(String),
+    /// Enable or disable the submenu item.
+    SetEnabled(bool),
 }
 
 impl Component for PopupMenuItem {
@@ -77,6 +79,10 @@ impl Component for PopupMenuItem {
         match message {
             PopupMenuItemMessage::SetText(text) => {
                 self.set_text(text)?;
+                Ok(true)
+            }
+            PopupMenuItemMessage::SetEnabled(enabled) => {
+                self.set_enabled(enabled)?;
                 Ok(true)
             }
         }

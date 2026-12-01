@@ -1,5 +1,6 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsMenuContainer;
+use winio_primitive::Shortcut;
 
 use crate::{Result, menu::MenuHandle, not_impl};
 
@@ -25,6 +26,10 @@ impl RadioMenuItem {
     pub fn is_checked(&self) -> Result<bool>;
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()>;
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
 
     pub async fn wait_click(&self) {
         not_impl()

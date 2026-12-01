@@ -23,6 +23,7 @@ struct WinioQtEventLoop {
 
     void registerFd(int fd, int timeout, rust::Fn<void()> callback);
     void unregisterFd();
+    void registerCommitData(rust::Fn<bool()> callback);
 };
 
 std::unique_ptr<WinioQtEventLoop> new_event_loop(rust::Vec<rust::String> args);

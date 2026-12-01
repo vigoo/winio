@@ -1,4 +1,5 @@
 use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuContainer, BorrowedMenuItem};
+use winio_primitive::{Shortcut, StandardMenuItem};
 
 use crate::{Image, Result, not_impl};
 
@@ -13,6 +14,9 @@ pub use item::*;
 
 mod popup;
 pub use popup::*;
+
+mod popup_menu;
+pub use popup_menu::*;
 
 mod check;
 pub use check::*;
@@ -60,6 +64,18 @@ impl MenuHandle {
     }
 
     pub fn set_checked(&mut self, _v: bool) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        not_impl()
+    }
+
+    pub fn set_shortcut(&mut self, _shortcut: Option<Shortcut>) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn set_standard_role(&mut self, _role: StandardMenuItem) -> Result<()> {
         not_impl()
     }
 }

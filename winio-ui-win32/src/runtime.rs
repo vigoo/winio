@@ -33,14 +33,15 @@ use windows_sys::{
         System::Threading::{GetCurrentThread, INFINITE},
         UI::{
             Controls::{MARGINS, NMHDR, NMTOOLBARW, TBN_DROPDOWN},
+            Input::KeyboardAndMouse::IsWindowEnabled,
             Shell::GetWindowSubclass,
             WindowsAndMessaging::{
                 DefWindowProcW, DispatchMessageW, EnumChildWindows, GA_ROOT, GCLP_HBRBACKGROUND,
                 GetAncestor, IsDialogMessageW, MSG, MWMO_ALERTABLE, MWMO_INPUTAVAILABLE,
                 MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
-                SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, TranslateMessage,
-                WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
-                WM_DPICHANGED, WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE,
+                SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, TranslateAcceleratorW,
+                TranslateMessage, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+                WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE,
             },
         },
     },
@@ -306,6 +307,11 @@ pub(crate) unsafe extern "system" fn window_proc(
                 warn!("refresh_menu_icons: handle: {handle:?}, error: {e:?}");
             }
         }
+        WM_COMMAND
+            if lparam == 0 && crate::menu::dispatch_menu_command((wparam & 0xFFFF) as u32) =>
+        {
+            return 0;
+        }
         _ => {}
     }
     if let Some(res) = unsafe { handle_wnd_proc(handle, msg, wparam, lparam) } {
@@ -472,7 +478,15 @@ impl App {
                     Err(e) => panic!("MsgWaitForMultipleObjectsEx: {:?}", e),
                     Ok(Some(msg)) => unsafe {
                         let root = GetAncestor(msg.hwnd, GA_ROOT);
-                        let handled = !root.is_null() && (IsDialogMessageW(root, &msg) != 0);
+                        let mut handled = false;
+                        if !root.is_null() && IsWindowEnabled(root) != 0 {
+                            if let Some(haccel) = crate::menu::get_accel_table(root) {
+                                handled = TranslateAcceleratorW(root, haccel, &msg) != 0;
+                            }
+                            if !handled {
+                                handled = IsDialogMessageW(root, &msg) != 0;
+                            }
+                        }
                         if !handled {
                             TranslateMessage(&msg);
                             DispatchMessageW(&msg);
@@ -483,6 +497,22 @@ impl App {
             })
         })
     }
+}
+
+thread_local! {
+    static QUIT_CALLBACK: std::rc::Rc<winio_callback::Callback<()>> =
+        std::rc::Rc::new(winio_callback::Callback::new());
+}
+
+pub async fn wait_quit_requested() {
+    let cb = QUIT_CALLBACK.with(std::rc::Rc::clone);
+    cb.wait().await;
+}
+
+pub fn reply_quit(_allow: bool) {}
+
+pub fn request_quit() {
+    QUIT_CALLBACK.with(|cb| cb.signal::<winio_pollable::GlobalRuntime>(()));
 }
 
 struct ApcWaker {

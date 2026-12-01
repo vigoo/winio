@@ -1,4 +1,4 @@
-use winio_handle::AsWindow;
+use winio_handle::{AsWindow, BorrowedMenuContainer};
 use winui3::Microsoft::UI::Xaml::{Controls as MUXC, Visibility};
 
 use crate::Result;
@@ -31,6 +31,10 @@ impl MenuBar {
 
     pub(crate) fn element(&self) -> &MUXC::MenuBar {
         &self.element
+    }
+
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
+        None
     }
 }
 

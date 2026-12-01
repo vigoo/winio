@@ -18,3 +18,15 @@ impl App {
         not_impl()
     }
 }
+
+pub async fn wait_quit_requested() {
+    not_impl()
+}
+
+pub fn reply_quit(_allow: bool) {
+    not_impl()
+}
+
+pub fn request_quit() {
+    not_impl()
+}

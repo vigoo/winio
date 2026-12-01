@@ -2,7 +2,10 @@ use gtk4::gio;
 use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsMenuContainer, BorrowedMenuContainer};
 
-use crate::{Image, Result, menu::ItemBase};
+use crate::{
+    Image, Result,
+    menu::{ItemBase, copy_shortcut_controller},
+};
 
 #[derive(Debug)]
 pub(crate) struct PopupMenuItemBase {
@@ -14,6 +17,7 @@ pub(crate) struct PopupMenuItemBase {
 impl PopupMenuItemBase {
     pub fn new(parent: &gio::Menu) -> Result<Self> {
         let menu = gio::Menu::new();
+        copy_shortcut_controller(parent, &menu);
         let item = ItemBase::new(parent, None, None, Some(&menu))?;
 
         Ok(Self { item, menu })

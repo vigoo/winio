@@ -1,4 +1,5 @@
 use winio_handle::AsMenuContainer;
+use winio_primitive::Shortcut;
 
 use crate::{
     Result,
@@ -42,6 +43,15 @@ impl RadioMenuItem {
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()> {
         self.node.set_checked(checked);
+        Ok(())
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        Ok(self.node.shortcut())
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        self.node.set_shortcut(shortcut);
         Ok(())
     }
 

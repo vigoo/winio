@@ -1,5 +1,6 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsMenuContainer;
+use winio_primitive::{Shortcut, StandardMenuItem};
 
 use crate::{Image, Result, menu::MenuHandle, not_impl};
 
@@ -23,6 +24,12 @@ impl MenuItem {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
+
+    pub fn set_standard_role(&mut self, role: StandardMenuItem) -> Result<()>;
 
     pub async fn wait_click(&self) {
         not_impl()

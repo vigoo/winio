@@ -1,6 +1,6 @@
 use inherit_methods_macro::inherit_methods;
 use jni::refs::Global;
-use winio_handle::AsWindow;
+use winio_handle::{AsWindow, BorrowedMenuContainer};
 
 use crate::{
     Result,
@@ -19,6 +19,10 @@ impl MenuBar {
         Ok(Self {
             inner: BarBase::new(parent, BarKind::MenuBar)?,
         })
+    }
+
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
+        None
     }
 
     pub fn is_visible(&self) -> Result<bool>;

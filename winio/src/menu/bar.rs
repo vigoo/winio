@@ -1,6 +1,6 @@
 use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
-use winio_handle::BorrowedWindow;
+use winio_handle::{BorrowedMenuContainer, BorrowedWindow};
 use winio_primitive::{Failable, Visible};
 
 use crate::{
@@ -32,6 +32,19 @@ impl Visible for MenuBar {
 impl MenuBar {
     pub(crate) fn as_sys(&self) -> &sys::MenuBar {
         &self.inner
+    }
+
+    /// Returns the platform Application menu container when the OS provides a
+    /// dedicated top-level application menu (macOS index 0).
+    ///
+    /// ## Platform specific
+    /// * AppKit: Always returns `Some(...)` pointing to the automatically
+    ///   reserved Application menu at index 0, so the first
+    ///   [`MenuBarItem`](crate::menu::MenuBarItem) (such as `"File"`) is never
+    ///   swallowed as the application menu.
+    /// * All other backends: Returns `None`.
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
+        self.inner.app_menu()
     }
 }
 

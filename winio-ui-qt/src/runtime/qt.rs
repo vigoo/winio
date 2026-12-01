@@ -1,14 +1,16 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     future::Future,
     os::fd::RawFd,
+    rc::Rc,
     task::{RawWaker, RawWakerVTable, Waker},
     time::Duration,
 };
 
 use cxx::UniquePtr;
+use winio_callback::Callback;
 
-use crate::Result;
+use crate::{GlobalRuntime, Result};
 
 #[cxx::bridge]
 mod ffi {
@@ -23,10 +25,54 @@ mod ffi {
 
         unsafe fn registerFd(self: Pin<&mut Self>, fd: i32, timeout: i32, callback: unsafe fn());
         fn unregisterFd(self: Pin<&mut Self>);
+        fn registerCommitData(self: Pin<&mut Self>, callback: fn() -> bool);
 
         fn event_loop_wake_up();
         fn event_loop_process();
     }
+}
+
+thread_local! {
+    static QUIT_CALLBACK: Rc<Callback<()>> = Rc::new(Callback::new());
+    static QUIT_LISTENER_COUNT: Cell<usize> = const { Cell::new(0) };
+    static IN_COMMIT_DATA: Cell<bool> = const { Cell::new(false) };
+    static COMMIT_DATA_REPLY: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+struct QuitListenerGuard;
+
+impl Drop for QuitListenerGuard {
+    fn drop(&mut self) {
+        QUIT_LISTENER_COUNT.with(|c| c.set(c.get().saturating_sub(1)));
+    }
+}
+
+fn on_commit_data_request() -> bool {
+    if QUIT_LISTENER_COUNT.with(|c| c.get() == 0) {
+        return false;
+    }
+    IN_COMMIT_DATA.with(|f| f.set(true));
+    COMMIT_DATA_REPLY.with(|r| r.set(None));
+    QUIT_CALLBACK.with(|cb| cb.signal::<GlobalRuntime>(()));
+    IN_COMMIT_DATA.with(|f| f.set(false));
+    COMMIT_DATA_REPLY.with(|r| r.take()) != Some(true)
+}
+
+pub async fn wait_quit_requested() {
+    QUIT_LISTENER_COUNT.with(|c| c.set(c.get() + 1));
+    let _guard = QuitListenerGuard;
+    let cb = QUIT_CALLBACK.with(Rc::clone);
+    cb.wait().await;
+}
+
+pub fn reply_quit(allow: bool) {
+    if IN_COMMIT_DATA.with(|f| f.get()) {
+        COMMIT_DATA_REPLY.with(|r| r.set(Some(allow)));
+    }
+}
+
+pub fn request_quit() {
+    QUIT_CALLBACK.with(|cb| cb.signal::<GlobalRuntime>(()));
 }
 
 pub struct App {
@@ -37,10 +83,13 @@ pub struct App {
 impl App {
     pub fn new() -> Result<Self> {
         let args = std::env::args().collect::<Vec<_>>();
-        let event_loop = RefCell::new(ffi::new_event_loop(args)?);
+        let mut event_loop = ffi::new_event_loop(args)?;
+        event_loop
+            .pin_mut()
+            .registerCommitData(on_commit_data_request);
 
         Ok(Self {
-            event_loop,
+            event_loop: RefCell::new(event_loop),
             waker: RefCell::new(None),
         })
     }

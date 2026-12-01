@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gtk4::{
     gio::{self, prelude::*},
@@ -7,17 +7,24 @@ use gtk4::{
 use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
 use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuItem};
+use winio_primitive::{Shortcut, StandardMenuItem};
 
 use crate::{
     GlobalRuntime, Image, Result,
     menu::{
         ACTION_PREFIX, ACTIONS, SECTION_DATA, alloc_action_name, menu_item_position, menu_key,
-        refresh_menu_icons, register_menu_item, unregister_menu_item, unregister_menu_item_by_key,
+        menu_shortcut_controller, refresh_menu_icons, register_menu_item, shortcut_to_gtk_accel,
+        unregister_menu_item, unregister_menu_item_by_key,
     },
 };
 
 pub(crate) struct ItemBase {
     label: String,
+    detailed_action: Option<String>,
+    target: Option<Variant>,
+    shortcut: Option<Shortcut>,
+    shortcut_controller: WeakRef<gtk4::ShortcutController>,
+    gtk_shortcut: Option<gtk4::Shortcut>,
     parent: WeakRef<gio::Menu>,
     parent_key: usize,
     item: gio::MenuItem,
@@ -56,10 +63,20 @@ impl ItemBase {
         register_menu_item(&parent, &item);
         refresh_menu_icons();
 
+        let shortcut_controller = WeakRef::new();
+        if let Some(controller) = menu_shortcut_controller(&parent) {
+            shortcut_controller.set(Some(&controller));
+        }
+
         let parent_weak = WeakRef::new();
         parent_weak.set(Some(&parent));
         Ok(Self {
             label: String::new(),
+            detailed_action: action.map(|s| s.to_string()),
+            target: target.cloned(),
+            shortcut: None,
+            shortcut_controller,
+            gtk_shortcut: None,
             parent: parent_weak,
             parent_key,
             item,
@@ -87,6 +104,35 @@ impl ItemBase {
         Ok(())
     }
 
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        Ok(self.shortcut)
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        let accel = shortcut.and_then(shortcut_to_gtk_accel);
+        let accel_variant = accel.as_deref().map(|s| s.to_variant());
+        self.item
+            .set_attribute_value("accel", accel_variant.as_ref());
+        if let Some(controller) = self.shortcut_controller.upgrade() {
+            if let Some(old) = self.gtk_shortcut.take() {
+                controller.remove_shortcut(&old);
+            }
+            if let Some(action) = &self.detailed_action
+                && let Some(accel) = accel.as_deref()
+                && let Some(trigger) = gtk4::ShortcutTrigger::parse_string(accel)
+            {
+                let named = gtk4::NamedAction::new(action);
+                let gtk_shortcut = gtk4::Shortcut::new(Some(trigger), Some(named));
+                gtk_shortcut.set_arguments(self.target.as_ref());
+                controller.add_shortcut(gtk_shortcut.clone());
+                self.gtk_shortcut = Some(gtk_shortcut);
+            }
+        }
+        self.shortcut = shortcut;
+        self.refresh();
+        Ok(())
+    }
+
     fn refresh(&self) {
         let Some(parent) = self.parent.upgrade() else {
             return;
@@ -101,6 +147,11 @@ impl ItemBase {
 
 impl Drop for ItemBase {
     fn drop(&mut self) {
+        if let Some(old) = self.gtk_shortcut.take()
+            && let Some(controller) = self.shortcut_controller.upgrade()
+        {
+            controller.remove_shortcut(&old);
+        }
         if let Some(parent) = self.parent.upgrade() {
             if let Some(index) = menu_item_position(&parent, &self.item) {
                 parent.remove(index as _);
@@ -122,6 +173,7 @@ impl AsMenuItem for ItemBase {
 pub struct MenuItem {
     item: ItemBase,
     action: gio::SimpleAction,
+    is_quit: Rc<Cell<bool>>,
     on_click: Rc<Callback<()>>,
     handler: Option<SignalHandlerId>,
 }
@@ -137,15 +189,23 @@ impl MenuItem {
         let detailed_action = format!("{}.{}", ACTION_PREFIX, action_name);
         let item = ItemBase::new(parent, Some(&detailed_action), None, None)?;
 
+        let is_quit = Rc::new(Cell::new(false));
         let on_click = Rc::new(Callback::new());
         let handler = action.connect_activate({
             let on_click = on_click.clone();
-            move |_, _| on_click.signal::<GlobalRuntime>(())
+            let is_quit = is_quit.clone();
+            move |_, _| {
+                if is_quit.get() {
+                    crate::request_quit();
+                }
+                on_click.signal::<GlobalRuntime>(());
+            }
         });
 
         Ok(Self {
             item,
             action,
+            is_quit,
             on_click,
             handler: Some(handler),
         })
@@ -166,6 +226,15 @@ impl MenuItem {
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
 
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
+
+    pub fn set_standard_role(&mut self, role: StandardMenuItem) -> Result<()> {
+        self.is_quit.set(role == StandardMenuItem::Quit);
+        Ok(())
+    }
+
     pub async fn wait_click(&self) {
         self.on_click.wait().await
     }
@@ -176,6 +245,7 @@ impl Drop for MenuItem {
         if let Some(handler) = self.handler.take() {
             self.action.disconnect(handler);
         }
+        ACTIONS.with(|actions| actions.remove_action(&self.action.name()));
     }
 }
 

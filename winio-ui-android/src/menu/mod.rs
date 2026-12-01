@@ -2,7 +2,7 @@ use std::{
     cell::Cell,
     sync::{
         Arc,
-        atomic::{AtomicI32, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
     },
 };
 
@@ -13,6 +13,7 @@ use jni::{
 use jni_min_helper::{DynamicProxy, JBoolean};
 use winio_callback::SyncCallback;
 use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuContainer, BorrowedMenuItem};
+use winio_primitive::{Shortcut, StandardMenuItem};
 
 use crate::{
     Image, JCharSequenceExt, Result, current_activity,
@@ -41,6 +42,9 @@ pub use item::*;
 mod popup;
 pub use popup::*;
 
+mod popup_menu;
+pub use popup_menu::*;
+
 mod check;
 pub use check::*;
 
@@ -63,13 +67,21 @@ fn container_menu<'local>(
     Ok(unsafe { JMenu::from_raw(env, menu.into_raw()) })
 }
 
-fn click_listener(env: &mut Env<'_>, on_click: &Arc<SyncCallback>) -> Result<DynamicProxy> {
+fn click_listener(
+    env: &mut Env<'_>,
+    on_click: &Arc<SyncCallback>,
+    is_quit: &Arc<AtomicBool>,
+) -> Result<DynamicProxy> {
     let on_click = on_click.clone();
+    let is_quit = is_quit.clone();
     Ok(DynamicProxy::build(
         env,
         &LoaderContext::None,
         [MenuItemOnMenuItemClickListener::class_name()],
         move |env, _method, _args| {
+            if is_quit.load(Ordering::Relaxed) {
+                crate::request_quit();
+            }
             on_click.signal::<AndroidRuntime>(());
             Ok(JBoolean::new(env, true)?.into())
         },
@@ -103,6 +115,8 @@ pub(crate) struct LeafItem {
     id: i32,
     group: Option<i32>,
     checked: Cell<bool>,
+    shortcut: Cell<Option<Shortcut>>,
+    is_quit: Arc<AtomicBool>,
     on_click: Arc<SyncCallback>,
     #[allow(dead_code)]
     click_proxy: DynamicProxy,
@@ -116,7 +130,8 @@ impl LeafItem {
     ) -> Result<Self> {
         let menu = container_menu(env, parent)?;
         let on_click = Arc::new(SyncCallback::new());
-        let click_proxy = click_listener(env, &on_click)?;
+        let is_quit = Arc::new(AtomicBool::new(false));
+        let click_proxy = click_listener(env, &on_click, &is_quit)?;
         let id = next_id();
         let group = match kind {
             LeafKind::Radio => next_id(),
@@ -139,6 +154,8 @@ impl LeafItem {
             item: env.new_global_ref(&item)?,
             id,
             checked: Cell::new(false),
+            shortcut: Cell::new(None),
+            is_quit,
             group: (kind == LeafKind::Radio).then_some(group),
             on_click,
             click_proxy,
@@ -209,6 +226,21 @@ impl LeafItem {
     pub fn toggle_checked(&self, env: &mut Env<'_>) -> Result<()> {
         let checked = self.item.is_checked(env)?;
         self.set_checked(env, !checked)
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        Ok(self.shortcut.get())
+    }
+
+    pub fn set_shortcut(&self, shortcut: Option<Shortcut>) -> Result<()> {
+        self.shortcut.set(shortcut);
+        Ok(())
+    }
+
+    pub fn set_standard_role(&self, role: StandardMenuItem) -> Result<()> {
+        self.is_quit
+            .store(role == StandardMenuItem::Quit, Ordering::Relaxed);
+        Ok(())
     }
 
     pub fn set_show_as_action(&self, env: &mut Env<'_>) -> Result<()> {

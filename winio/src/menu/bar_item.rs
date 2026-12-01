@@ -44,6 +44,8 @@ pub enum MenuBarItemEvent {}
 pub enum MenuBarItemMessage {
     /// Set the text.
     SetText(String),
+    /// Enable or disable the menu bar item.
+    SetEnabled(bool),
 }
 
 impl Component for MenuBarItem {
@@ -65,6 +67,10 @@ impl Component for MenuBarItem {
         match message {
             MenuBarItemMessage::SetText(text) => {
                 self.set_text(text)?;
+                Ok(true)
+            }
+            MenuBarItemMessage::SetEnabled(enabled) => {
+                self.set_enabled(enabled)?;
                 Ok(true)
             }
         }

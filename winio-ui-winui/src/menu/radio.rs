@@ -5,16 +5,18 @@ use windows_core::{HSTRING, Interface};
 use winio_callback::Callback;
 use winio_handle::{AsMenuContainer, AsMenuItem, BorrowedMenuItem};
 use winio_pollable::GlobalRuntime;
+use winio_primitive::Shortcut;
 use winui3::Microsoft::UI::Xaml::Controls as MUXC;
 
 use crate::{
     Result,
-    menu::{MenuParent, append_to_container},
+    menu::{MenuParent, append_to_container, apply_shortcut},
 };
 
 #[derive(Debug)]
 pub struct RadioMenuItem {
     on_click: SendWrapper<Rc<Callback>>,
+    shortcut: Option<Shortcut>,
     element: MUXC::RadioMenuFlyoutItem,
     base: MUXC::MenuFlyoutItemBase,
     parent: MenuParent,
@@ -35,6 +37,8 @@ impl RadioMenuItem {
             item.as_raw() as usize
         } else if let Some(bar) = container.as_winui_menu_bar() {
             bar.as_raw() as usize
+        } else if let Some(flyout) = container.as_winui_menu_flyout() {
+            flyout.as_raw() as usize
         } else {
             unreachable!("unsupported menu container type");
         };
@@ -52,6 +56,7 @@ impl RadioMenuItem {
         }
         Ok(Self {
             on_click,
+            shortcut: None,
             element,
             base,
             parent,
@@ -82,6 +87,16 @@ impl RadioMenuItem {
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()> {
         self.element.SetIsChecked(checked)?;
+        Ok(())
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        Ok(self.shortcut)
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        apply_shortcut(&self.base, shortcut)?;
+        self.shortcut = shortcut;
         Ok(())
     }
 

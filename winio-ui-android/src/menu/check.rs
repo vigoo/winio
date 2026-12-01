@@ -1,4 +1,5 @@
 use winio_handle::AsMenuContainer;
+use winio_primitive::Shortcut;
 
 use crate::{
     Result,
@@ -42,6 +43,14 @@ impl CheckMenuItem {
 
     pub fn set_checked(&mut self, checked: bool) -> Result<()> {
         vm_exec(|env| self.inner.set_checked(env, checked))
+    }
+
+    pub fn shortcut(&self) -> Result<Option<Shortcut>> {
+        self.inner.shortcut()
+    }
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()> {
+        self.inner.set_shortcut(shortcut)
     }
 
     pub async fn wait_click(&self) {

@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use winio_handle::AsWindow;
+use winio_handle::{AsWindow, BorrowedMenuContainer};
 
 use crate::{
     Error, Result,
@@ -19,6 +19,10 @@ impl MenuBar {
             return Err(Error::MenuBarExists);
         }
         Ok(Self { data })
+    }
+
+    pub fn app_menu(&self) -> Option<BorrowedMenuContainer<'_>> {
+        None
     }
 
     pub fn is_visible(&self) -> Result<bool> {

@@ -54,6 +54,22 @@ impl Deref for App {
 
 scoped_tls::scoped_thread_local!(pub(crate) static APP: App);
 
+thread_local! {
+    static QUIT_CALLBACK: std::rc::Rc<winio_callback::Callback<()>> =
+        std::rc::Rc::new(winio_callback::Callback::new());
+}
+
+pub async fn wait_quit_requested() {
+    let cb = QUIT_CALLBACK.with(std::rc::Rc::clone);
+    cb.wait().await;
+}
+
+pub fn reply_quit(_allow: bool) {}
+
+pub fn request_quit() {
+    QUIT_CALLBACK.with(|cb| cb.signal::<crate::GlobalRuntime>(()));
+}
+
 fn glib_waker(ctx: MainContext) -> Waker {
     unsafe { Waker::from_raw(glib_raw_waker(ctx)) }
 }

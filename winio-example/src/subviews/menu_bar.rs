@@ -8,6 +8,12 @@ pub struct ExampleMenuBar {
     menu_bar: Child<MenuBar>,
     file_item: Child<MenuBarItem>,
     open_file_item: Child<MenuItem>,
+    export_item: Child<MenuItem>,
+    #[allow(dead_code)]
+    file_sep_item: Child<SeparatorMenuItem>,
+    block_quit_item: Child<CheckMenuItem>,
+    preferences_item: Child<MenuItem>,
+    quit_item: Child<MenuItem>,
     widgets_item: Child<MenuBarItem>,
     combo_control_item: Child<PopupMenuItem>,
     push_item: Child<MenuItem>,
@@ -27,6 +33,9 @@ pub enum ExampleMenuBarEvent {
     Pop,
     Show,
     OpenFile,
+    Export,
+    Preferences,
+    BlockQuit(bool),
     WgpuOption(bool),
 }
 
@@ -38,6 +47,9 @@ pub enum ExampleMenuBarMessage {
     SetShowPassword(bool),
     SetWgpuOption(Option<usize>),
     OpenFile,
+    Export,
+    Preferences,
+    BlockQuit(bool),
     WgpuOption(Option<usize>),
 }
 
@@ -56,7 +68,16 @@ impl Component for ExampleMenuBar {
             open_file_item: MenuItem = (&file_item) => {
                 text: "Open file...",
                 icon: Some(&crate::icons::open()?),
+                shortcut: Some(Shortcut::primary(KeyCode::Char('O'))),
                 enabled: cfg!(feature = "compio-compat")
+            },
+            export_item: MenuItem = (&file_item) => {
+                text: "Export...",
+                shortcut: Some(Shortcut::primary_shift(KeyCode::Char('E'))),
+            },
+            file_sep_item: SeparatorMenuItem = (&file_item),
+            block_quit_item: CheckMenuItem = (&file_item) => {
+                text: "Block Quit",
             },
             widgets_item: MenuBarItem = (&*menu_bar) => {
                 text: "Widgets",
@@ -76,6 +97,7 @@ impl Component for ExampleMenuBar {
             sep_item: SeparatorMenuItem = (&widgets_item),
             show_password_item: CheckMenuItem = (&widgets_item) => {
                 text: "Show password",
+                shortcut: Some(Shortcut::primary_shift(KeyCode::Char('P'))),
             },
             wgpu_item: MenuBarItem = (&*menu_bar) => {
                 text: "WGPU",
@@ -92,6 +114,18 @@ impl Component for ExampleMenuBar {
             },
         }
 
+        let app_container = menu_bar
+            .app_menu()
+            .unwrap_or_else(|| file_item.as_menu_container());
+        let mut preferences_item = Child::<MenuItem>::init(app_container).await?;
+        preferences_item.set_standard_role(StandardMenuItem::Preferences)?;
+        let mut quit_item = Child::<MenuItem>::init(app_container).await?;
+        quit_item.set_standard_role(StandardMenuItem::Quit)?;
+
+        block_quit_item
+            .checked_prop()?
+            .bind(sender, ExampleMenuBarMessage::BlockQuit);
+
         wgpu_option_group
             .selection_prop()?
             .bind(sender, ExampleMenuBarMessage::WgpuOption);
@@ -100,6 +134,11 @@ impl Component for ExampleMenuBar {
             menu_bar,
             file_item,
             open_file_item,
+            export_item,
+            file_sep_item,
+            block_quit_item,
+            preferences_item,
+            quit_item,
             widgets_item,
             combo_control_item,
             push_item,
@@ -132,6 +171,14 @@ impl Component for ExampleMenuBar {
             self.open_file_item => {
                 MenuItemEvent::Click => ExampleMenuBarMessage::OpenFile,
             },
+            self.export_item => {
+                MenuItemEvent::Click => ExampleMenuBarMessage::Export,
+            },
+            self.block_quit_item => {},
+            self.preferences_item => {
+                MenuItemEvent::Click => ExampleMenuBarMessage::Preferences,
+            },
+            self.quit_item => {},
             self.wgpu_item => {},
             self.wgpu_option_group => {},
         }
@@ -148,6 +195,10 @@ impl Component for ExampleMenuBar {
             self.show_password_item,
             self.file_item,
             self.open_file_item,
+            self.export_item,
+            self.block_quit_item,
+            self.preferences_item,
+            self.quit_item,
             self.wgpu_item,
             self.wgpu_option_group
         )
@@ -183,6 +234,18 @@ impl Component for ExampleMenuBar {
             }
             ExampleMenuBarMessage::OpenFile => {
                 sender.output(ExampleMenuBarEvent::OpenFile);
+                Ok(false)
+            }
+            ExampleMenuBarMessage::Export => {
+                sender.output(ExampleMenuBarEvent::Export);
+                Ok(false)
+            }
+            ExampleMenuBarMessage::Preferences => {
+                sender.output(ExampleMenuBarEvent::Preferences);
+                Ok(false)
+            }
+            ExampleMenuBarMessage::BlockQuit(v) => {
+                sender.output(ExampleMenuBarEvent::BlockQuit(v));
                 Ok(false)
             }
             ExampleMenuBarMessage::WgpuOption(v) => {

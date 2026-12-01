@@ -7,6 +7,7 @@ use gtk4::{
 use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
 use winio_handle::AsMenuContainer;
+use winio_primitive::Shortcut;
 
 use crate::{
     GlobalRuntime, Result,
@@ -85,6 +86,10 @@ impl RadioMenuItem {
         Ok(())
     }
 
+    pub fn shortcut(&self) -> Result<Option<Shortcut>>;
+
+    pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
+
     pub async fn wait_click(&self) {
         self.on_click.wait().await
     }
@@ -95,6 +100,7 @@ impl Drop for RadioMenuItem {
         if let Some(handler) = self.handler.take() {
             self.action.disconnect(handler);
         }
+        ACTIONS.with(|actions| actions.remove_action(&self.action.name()));
     }
 }
 

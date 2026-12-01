@@ -135,6 +135,164 @@ pub enum KeyCode {
     Meta,
 }
 
+/// A keyboard accelerator / menu shortcut combination.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+pub struct Shortcut {
+    /// Modifier keys required for this shortcut.
+    pub modifiers: Modifiers,
+    /// Primary key code of the shortcut.
+    pub key: KeyCode,
+}
+
+impl Shortcut {
+    /// Create a new [`Shortcut`].
+    #[inline]
+    pub const fn new(modifiers: Modifiers, key: KeyCode) -> Self {
+        Self { modifiers, key }
+    }
+
+    /// Create a shortcut using the platform's primary modifier
+    /// (`Cmd` on macOS, `Ctrl` elsewhere).
+    #[inline]
+    pub const fn primary(key: KeyCode) -> Self {
+        Self::new(Modifiers::primary(), key)
+    }
+
+    /// Create a shortcut using the platform's primary modifier plus `Shift`.
+    #[inline]
+    pub const fn primary_shift(key: KeyCode) -> Self {
+        Self::new(Modifiers::primary().union(Modifiers::SHIFT), key)
+    }
+
+    /// Format the shortcut as a human-readable label (e.g. `"Ctrl+Shift+E"`).
+    pub fn display_label(self) -> String {
+        let key_str = match self.key {
+            KeyCode::Char(' ') => "Space".to_string(),
+            KeyCode::Char(c) => c.to_uppercase().to_string(),
+            KeyCode::F(n) => format!("F{n}"),
+            KeyCode::Enter => "Enter".to_string(),
+            KeyCode::Backspace => "Backspace".to_string(),
+            KeyCode::Delete => "Del".to_string(),
+            KeyCode::Insert => "Ins".to_string(),
+            KeyCode::Tab => "Tab".to_string(),
+            KeyCode::Esc => "Esc".to_string(),
+            KeyCode::Home => "Home".to_string(),
+            KeyCode::End => "End".to_string(),
+            KeyCode::PageUp => "PgUp".to_string(),
+            KeyCode::PageDown => "PgDn".to_string(),
+            KeyCode::Left => "Left".to_string(),
+            KeyCode::Right => "Right".to_string(),
+            KeyCode::Up => "Up".to_string(),
+            KeyCode::Down => "Down".to_string(),
+            _ => return String::new(),
+        };
+        let mut parts: Vec<String> = Vec::with_capacity(5);
+        if self.modifiers.contains(Modifiers::CONTROL) {
+            parts.push("Ctrl".to_string());
+        }
+        if self.modifiers.contains(Modifiers::ALT) {
+            parts.push("Alt".to_string());
+        }
+        if self.modifiers.contains(Modifiers::SHIFT) {
+            parts.push("Shift".to_string());
+        }
+        if self.modifiers.contains(Modifiers::META) {
+            #[cfg(target_os = "macos")]
+            parts.push("Cmd".to_string());
+            #[cfg(not(target_os = "macos"))]
+            parts.push("Meta".to_string());
+        }
+        parts.push(key_str);
+        parts.join("+")
+    }
+}
+
+/// Standard platform menu item roles (especially native macOS App, Edit, and
+/// Window responder menu items).
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+#[non_exhaustive]
+pub enum StandardMenuItem {
+    /// Quit the application (`Cmd/Ctrl+Q`; invokes the app quit guard).
+    Quit,
+    /// Hide the application (`Cmd+H` on macOS).
+    Hide,
+    /// Hide other applications (`Cmd+Option+H` on macOS).
+    HideOthers,
+    /// Show all hidden applications (macOS).
+    ShowAll,
+    /// Open application preferences/settings (`Cmd/Ctrl+,`).
+    Preferences,
+    /// Cut selection (`Cmd/Ctrl+X`).
+    Cut,
+    /// Copy selection (`Cmd/Ctrl+C`).
+    Copy,
+    /// Paste clipboard (`Cmd/Ctrl+V`).
+    Paste,
+    /// Select all (`Cmd/Ctrl+A`).
+    SelectAll,
+    /// Undo (`Cmd/Ctrl+Z`).
+    Undo,
+    /// Redo (`Cmd+Shift+Z` on macOS, `Ctrl+Y` elsewhere).
+    Redo,
+    /// Minimize active window (`Cmd+M` on macOS).
+    Minimize,
+    /// Zoom / maximize active window (macOS).
+    Zoom,
+}
+
+impl StandardMenuItem {
+    /// Default English label for this standard menu item.
+    #[inline]
+    pub const fn default_label(self) -> &'static str {
+        match self {
+            Self::Quit => "Quit",
+            Self::Hide => "Hide",
+            Self::HideOthers => "Hide Others",
+            Self::ShowAll => "Show All",
+            Self::Preferences => "Preferences...",
+            Self::Cut => "Cut",
+            Self::Copy => "Copy",
+            Self::Paste => "Paste",
+            Self::SelectAll => "Select All",
+            Self::Undo => "Undo",
+            Self::Redo => "Redo",
+            Self::Minimize => "Minimize",
+            Self::Zoom => "Zoom",
+        }
+    }
+
+    /// Default platform keyboard shortcut for this standard menu item.
+    #[inline]
+    pub const fn default_shortcut(self) -> Option<Shortcut> {
+        match self {
+            Self::Quit => Some(Shortcut::primary(KeyCode::Char('Q'))),
+            Self::Hide => Some(Shortcut::primary(KeyCode::Char('H'))),
+            Self::HideOthers => Some(Shortcut::new(
+                Modifiers::primary().union(Modifiers::ALT),
+                KeyCode::Char('H'),
+            )),
+            Self::ShowAll | Self::Zoom => None,
+            Self::Preferences => Some(Shortcut::primary(KeyCode::Char(','))),
+            Self::Cut => Some(Shortcut::primary(KeyCode::Char('X'))),
+            Self::Copy => Some(Shortcut::primary(KeyCode::Char('C'))),
+            Self::Paste => Some(Shortcut::primary(KeyCode::Char('V'))),
+            Self::SelectAll => Some(Shortcut::primary(KeyCode::Char('A'))),
+            Self::Undo => Some(Shortcut::primary(KeyCode::Char('Z'))),
+            Self::Redo => {
+                #[cfg(target_os = "macos")]
+                {
+                    Some(Shortcut::primary_shift(KeyCode::Char('Z')))
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    Some(Shortcut::primary(KeyCode::Char('Y')))
+                }
+            }
+            Self::Minimize => Some(Shortcut::primary(KeyCode::Char('M'))),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +316,28 @@ mod tests {
         assert_eq!(ev.code, KeyCode::Char('A'));
         assert!(ev.modifiers.contains_primary());
         assert!(ev.is_repeat);
+    }
+
+    #[test]
+    fn shortcut_display_and_standard_menu_defaults() {
+        let export = Shortcut::new(Modifiers::CONTROL | Modifiers::SHIFT, KeyCode::Char('e'));
+        assert_eq!(export.display_label(), "Ctrl+Shift+E");
+
+        let prefs = Shortcut::new(Modifiers::CONTROL, KeyCode::Char(','));
+        assert_eq!(prefs.display_label(), "Ctrl+,");
+
+        let f5 = Shortcut::new(Modifiers::ALT, KeyCode::F(5));
+        assert_eq!(f5.display_label(), "Alt+F5");
+
+        assert_eq!(
+            Shortcut::new(Modifiers::CONTROL, KeyCode::Unidentified).display_label(),
+            ""
+        );
+        assert_eq!(StandardMenuItem::Quit.default_label(), "Quit");
+        assert_eq!(
+            StandardMenuItem::Preferences.default_shortcut(),
+            Some(Shortcut::primary(KeyCode::Char(',')))
+        );
+        assert_eq!(StandardMenuItem::ShowAll.default_shortcut(), None);
     }
 }
