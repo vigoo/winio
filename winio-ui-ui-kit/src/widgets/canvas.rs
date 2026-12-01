@@ -18,7 +18,8 @@ use objc2_ui_kit::{
 use winio_callback::Callback;
 use winio_handle::AsContainer;
 use winio_primitive::{
-    BitmapRect, ColorTheme, Font, KeyCode, MouseButton, Point, Rect, RelativePoint, Size, Vector,
+    BitmapRect, ColorTheme, CursorShape, Font, KeyEvent, Modifiers, MouseButton, MouseEvent,
+    MouseMoveEvent, MouseWheelEvent, Point, Rect, RelativePoint, Size,
 };
 
 use crate::{
@@ -71,37 +72,79 @@ impl CanvasImpl {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
-        self.view.ivars().touches_began.wait().await;
-        MouseButton::Left
+    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
+        Ok(())
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
-        self.view.ivars().touches_ended.wait().await;
-        MouseButton::Left
+    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
+        Ok(())
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub fn focus(&mut self) -> Result<()> {
+        catch(|| {
+            self.view.becomeFirstResponder();
+        })
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        catch(|| self.view.isFirstResponder())
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
+        let (p, tap_count) = self.view.ivars().touches_began.wait().await;
+        let size = from_cgsize(self.view.frame().size);
+        let pos = transform_cgpoint(size, p);
+        MouseEvent::new(pos, MouseButton::Left, Modifiers::empty(), tap_count)
+    }
+
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
+        let (p, tap_count) = self.view.ivars().touches_ended.wait().await;
+        let size = from_cgsize(self.view.frame().size);
+        let pos = transform_cgpoint(size, p);
+        MouseEvent::new(pos, MouseButton::Left, Modifiers::empty(), tap_count)
+    }
+
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         let p = self.view.ivars().touches_moved.wait().await;
-        let size = self.view.frame().size;
-        let size = from_cgsize(size);
-        transform_cgpoint(size, p)
+        let size = from_cgsize(self.view.frame().size);
+        let pos = transform_cgpoint(size, p);
+        MouseMoveEvent::new(pos, Modifiers::empty())
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
         std::future::pending().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_mouse_leave(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
+        std::future::pending().await
+    }
+
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.view.ivars().keyboard.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.view.ivars().keyboard.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.view.ivars().keyboard.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.view.ivars().focus_in.wait().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.view.ivars().focus_out.wait().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        std::future::pending().await
     }
 }
 
@@ -139,6 +182,14 @@ impl Canvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+
+    pub fn focus(&mut self) -> Result<()>;
+
+    pub fn is_focused(&self) -> Result<bool>;
+
     pub fn scale_factor(&self) -> Result<f64> {
         catch(|| {
             let s = self.handle.scale_factor();
@@ -151,32 +202,52 @@ impl Canvas {
         Ok(DrawingContext::new(size, self))
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.handle.wait_mouse_down().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.handle.wait_mouse_up().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.handle.wait_mouse_move().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.handle.wait_mouse_enter().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.handle.wait_mouse_leave().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.handle.wait_mouse_wheel().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.handle.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.handle.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.handle.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.handle.wait_focus_in().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.handle.wait_focus_out().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.handle.wait_context_menu().await
     }
 }
 
@@ -184,9 +255,11 @@ winio_handle::impl_as_widget!(Canvas, handle);
 
 #[derive(Debug, Default)]
 struct CanvasViewIvars {
-    touches_began: Callback,
+    touches_began: Callback<(CGPoint, u8)>,
     touches_moved: Callback<CGPoint>,
-    touches_ended: Callback,
+    touches_ended: Callback<(CGPoint, u8)>,
+    focus_in: Callback<()>,
+    focus_out: Callback<()>,
     keyboard: Keyboard,
     canvas: CanvasState,
 }
@@ -210,6 +283,24 @@ define_class! {
         #[unsafe(method(canBecomeFirstResponder))]
         fn canBecomeFirstResponder(&self) -> bool {
             true
+        }
+
+        #[unsafe(method(becomeFirstResponder))]
+        unsafe fn becomeFirstResponder(&self) -> bool {
+            let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+            if accepted {
+                self.ivars().focus_in.signal::<GlobalRuntime>(());
+            }
+            accepted
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        unsafe fn resignFirstResponder(&self) -> bool {
+            let accepted: bool = unsafe { msg_send![super(self), resignFirstResponder] };
+            if accepted {
+                self.ivars().focus_out.signal::<GlobalRuntime>(());
+            }
+            accepted
         }
 
         #[unsafe(method(pressesBegan:withEvent:))]
@@ -271,9 +362,14 @@ define_class! {
         }
 
         #[unsafe(method(touchesBegan:withEvent:))]
-        unsafe fn touchesBegan(&self, _touches: &NSSet<UITouch>, _event: &UIEvent) {
+        unsafe fn touchesBegan(&self, touches: &NSSet<UITouch>, _event: &UIEvent) {
             self.becomeFirstResponder();
-            self.ivars().touches_began.signal::<GlobalRuntime>(());
+            let (pos, taps) = touches
+                .iter()
+                .next()
+                .map(|t| (t.locationInView(Some(self)), t.tapCount().clamp(1, u8::MAX as _) as u8))
+                .unwrap_or((CGPoint::ZERO, 1));
+            self.ivars().touches_began.signal::<GlobalRuntime>((pos, taps));
         }
 
         #[unsafe(method(touchesMoved:withEvent:))]
@@ -284,8 +380,13 @@ define_class! {
         }
 
         #[unsafe(method(touchesEnded:withEvent:))]
-        unsafe fn touchesEnded(&self, _touches: &NSSet<UITouch>, _event: &UIEvent) {
-            self.ivars().touches_ended.signal::<GlobalRuntime>(());
+        unsafe fn touchesEnded(&self, touches: &NSSet<UITouch>, _event: &UIEvent) {
+            let (pos, taps) = touches
+                .iter()
+                .next()
+                .map(|t| (t.locationInView(Some(self)), t.tapCount().clamp(1, u8::MAX as _) as u8))
+                .unwrap_or((CGPoint::ZERO, 1));
+            self.ivars().touches_ended.signal::<GlobalRuntime>((pos, taps));
         }
     }
 }

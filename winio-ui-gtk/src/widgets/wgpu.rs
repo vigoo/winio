@@ -5,7 +5,9 @@ use gtk4::{
 };
 use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsContainer, AsWidget};
-use winio_primitive::{KeyCode, MouseButton, Point, Size, Vector};
+use winio_primitive::{
+    CursorShape, KeyEvent, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, Size,
+};
 
 use crate::{CanvasImpl, Result};
 
@@ -76,32 +78,60 @@ impl WgpuCanvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+
+    pub fn focus(&mut self) -> Result<()>;
+
+    pub fn is_focused(&self) -> Result<bool>;
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.handle.wait_mouse_down().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.handle.wait_mouse_up().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.handle.wait_mouse_move().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.handle.wait_mouse_enter().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.handle.wait_mouse_leave().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.handle.wait_mouse_wheel().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.handle.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.handle.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.handle.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.handle.wait_focus_in().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.handle.wait_focus_out().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.handle.wait_context_menu().await
     }
 
     pub fn acquire(

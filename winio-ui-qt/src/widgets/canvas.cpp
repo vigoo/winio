@@ -9,15 +9,46 @@
 
 WinioCanvas::WinioCanvas(QWidget *parent)
     : QWidget(parent), m_paint_callback(std::nullopt),
-      m_move_callback(std::nullopt), m_press_callback(std::nullopt),
+      m_move_callback(std::nullopt), m_enter_callback(std::nullopt),
+      m_leave_callback(std::nullopt), m_press_callback(std::nullopt),
       m_release_callback(std::nullopt), m_wheel_callback(std::nullopt),
       m_key_down_callback(std::nullopt), m_key_up_callback(std::nullopt),
-      m_key_char_callback(std::nullopt), m_buffer() {
+      m_key_char_callback(std::nullopt), m_focus_in_callback(std::nullopt),
+      m_focus_out_callback(std::nullopt),
+      m_context_menu_callback(std::nullopt), m_buffer() {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
 }
 
-WinioCanvas::~WinioCanvas() {}
+WinioCanvas::~WinioCanvas() {
+    if (QWidget::mouseGrabber() == this) {
+        releaseMouse();
+    }
+}
+
+std::uint8_t WinioCanvas::next_click_count(QtMouseButton button, QPointF pos,
+                                           bool is_dblclk) {
+    const int interval = QApplication::doubleClickInterval();
+    const double max_dist = QApplication::startDragDistance();
+    const bool same = m_click_timer.isValid() &&
+                      m_last_click_button == button &&
+                      m_click_timer.elapsed() <= interval &&
+                      (pos - m_last_click_pos).manhattanLength() <= max_dist;
+    std::uint8_t count = 1;
+    if (same) {
+        count = m_click_count < 255 ? static_cast<std::uint8_t>(m_click_count + 1)
+                                    : 255;
+        if (is_dblclk && count < 2)
+            count = 2;
+    } else if (is_dblclk) {
+        count = 2;
+    }
+    m_click_timer.restart();
+    m_last_click_button = button;
+    m_last_click_pos = pos;
+    m_click_count = count;
+    return count;
+}
 
 void WinioCanvas::paintEvent(QPaintEvent *) {
     QPainter painter(this);
@@ -27,38 +58,110 @@ void WinioCanvas::paintEvent(QPaintEvent *) {
 void WinioCanvas::mouseMoveEvent(QMouseEvent *event) {
     if (m_move_callback) {
         auto &[callback, data] = *m_move_callback;
-        auto pos = event->pos();
-        callback(data, pos.x(), pos.y());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        auto pos = event->position();
+#else
+        auto pos = event->localPos();
+#endif
+        callback(data, pos.x(), pos.y(), pack_qt_modifiers(event->modifiers()));
+    }
+}
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+void WinioCanvas::enterEvent(QEnterEvent *event) {
+#else
+void WinioCanvas::enterEvent(QEvent *event) {
+#endif
+    QWidget::enterEvent(event);
+    if (m_enter_callback) {
+        auto &[callback, data] = *m_enter_callback;
+        callback(data);
+    }
+}
+
+void WinioCanvas::leaveEvent(QEvent *event) {
+    QWidget::leaveEvent(event);
+    if (m_leave_callback) {
+        auto &[callback, data] = *m_leave_callback;
+        callback(data);
     }
 }
 
 void WinioCanvas::mousePressEvent(QMouseEvent *event) {
     if (m_press_callback) {
         auto &[callback, data] = *m_press_callback;
-        callback(data, event->button());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        auto pos = event->position();
+#else
+        auto pos = event->localPos();
+#endif
+        auto count = next_click_count(event->button(), pos, false);
+        callback(data, event->button(), pos.x(), pos.y(),
+                 pack_qt_modifiers(event->modifiers()), count);
+    }
+}
+
+void WinioCanvas::mouseDoubleClickEvent(QMouseEvent *event) {
+    if (m_press_callback) {
+        auto &[callback, data] = *m_press_callback;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        auto pos = event->position();
+#else
+        auto pos = event->localPos();
+#endif
+        auto count = next_click_count(event->button(), pos, true);
+        callback(data, event->button(), pos.x(), pos.y(),
+                 pack_qt_modifiers(event->modifiers()), count);
     }
 }
 
 void WinioCanvas::mouseReleaseEvent(QMouseEvent *event) {
     if (m_release_callback) {
         auto &[callback, data] = *m_release_callback;
-        callback(data, event->button());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        auto pos = event->position();
+#else
+        auto pos = event->localPos();
+#endif
+        std::uint8_t count = m_click_count > 0 ? m_click_count : 1;
+        callback(data, event->button(), pos.x(), pos.y(),
+                 pack_qt_modifiers(event->modifiers()), count);
     }
 }
 
 void WinioCanvas::wheelEvent(QWheelEvent *event) {
     if (m_wheel_callback) {
         auto &[callback, data] = *m_wheel_callback;
-        auto delta = event->angleDelta();
         int sign = event->inverted() ? -1 : 1;
-        callback(data, -delta.x() * sign, delta.y() * sign);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        auto pos = event->position();
+#else
+        auto pos = event->posF();
+#endif
+        auto pixel_delta = event->pixelDelta();
+        bool is_pixels = !pixel_delta.isNull();
+        double dx = 0.0;
+        double dy = 0.0;
+        if (is_pixels) {
+            dx = -static_cast<double>(pixel_delta.x()) * sign;
+            dy = static_cast<double>(pixel_delta.y()) * sign;
+        } else {
+            auto angle = event->angleDelta();
+            double lines = static_cast<double>(QApplication::wheelScrollLines());
+            dx = -static_cast<double>(angle.x()) * sign / 120.0 * lines;
+            dy = static_cast<double>(angle.y()) * sign / 120.0 * lines;
+        }
+        callback(data, dx, dy, is_pixels, pos.x(), pos.y(),
+                 pack_qt_modifiers(event->modifiers()));
+        event->accept();
     }
 }
 
 void WinioCanvas::keyPressEvent(QKeyEvent *event) {
     if (m_key_down_callback) {
         auto &[callback, data] = *m_key_down_callback;
-        callback(data, event->key());
+        callback(data, event->key(), pack_qt_modifiers(event->modifiers()),
+                 event->isAutoRepeat());
     }
     if (m_key_char_callback) {
         auto &[callback, data] = *m_key_char_callback;
@@ -69,7 +172,35 @@ void WinioCanvas::keyPressEvent(QKeyEvent *event) {
 void WinioCanvas::keyReleaseEvent(QKeyEvent *event) {
     if (m_key_up_callback) {
         auto &[callback, data] = *m_key_up_callback;
-        callback(data, event->key());
+        callback(data, event->key(), pack_qt_modifiers(event->modifiers()));
+    }
+}
+
+void WinioCanvas::focusInEvent(QFocusEvent *event) {
+    QWidget::focusInEvent(event);
+    if (m_focus_in_callback) {
+        auto &[callback, data] = *m_focus_in_callback;
+        callback(data);
+    }
+}
+
+void WinioCanvas::focusOutEvent(QFocusEvent *event) {
+    QWidget::focusOutEvent(event);
+    if (m_focus_out_callback) {
+        auto &[callback, data] = *m_focus_out_callback;
+        callback(data);
+    }
+}
+
+void WinioCanvas::contextMenuEvent(QContextMenuEvent *event) {
+    if (m_context_menu_callback) {
+        auto &[callback, data] = *m_context_menu_callback;
+        auto pos = event->pos();
+        callback(data, static_cast<double>(pos.x()),
+                 static_cast<double>(pos.y()));
+        event->accept();
+    } else {
+        QWidget::contextMenuEvent(event);
     }
 }
 
@@ -77,43 +208,64 @@ std::unique_ptr<QWidget> new_canvas(QWidget *parent) {
     return std::make_unique<WinioCanvas>(parent);
 }
 
-void canvas_register_move_event(QWidget &w,
-                                callback_fn_t<void(int, int)> callback,
-                                std::uint8_t const *data) {
+void canvas_register_move_event(
+    QWidget &w, callback_fn_t<void(double, double, std::uint8_t)> callback,
+    std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_move_callback =
         std::make_tuple(std::move(callback), data);
 }
 
-void canvas_register_press_event(QWidget &w,
-                                 callback_fn_t<void(QtMouseButton)> callback,
+void canvas_register_enter_event(QWidget &w, callback_fn_t<void()> callback,
                                  std::uint8_t const *data) {
+    static_cast<WinioCanvas &>(w).m_enter_callback =
+        std::make_tuple(std::move(callback), data);
+}
+
+void canvas_register_leave_event(QWidget &w, callback_fn_t<void()> callback,
+                                 std::uint8_t const *data) {
+    static_cast<WinioCanvas &>(w).m_leave_callback =
+        std::make_tuple(std::move(callback), data);
+}
+
+void canvas_register_press_event(
+    QWidget &w,
+    callback_fn_t<void(QtMouseButton, double, double, std::uint8_t,
+                       std::uint8_t)>
+        callback,
+    std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_press_callback =
         std::make_tuple(std::move(callback), data);
 }
 
-void canvas_register_release_event(QWidget &w,
-                                   callback_fn_t<void(QtMouseButton)> callback,
-                                   std::uint8_t const *data) {
+void canvas_register_release_event(
+    QWidget &w,
+    callback_fn_t<void(QtMouseButton, double, double, std::uint8_t,
+                       std::uint8_t)>
+        callback,
+    std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_release_callback =
         std::make_tuple(std::move(callback), data);
 }
 
-void canvas_register_wheel_event(QWidget &w,
-                                 callback_fn_t<void(int, int)> callback,
-                                 std::uint8_t const *data) {
+void canvas_register_wheel_event(
+    QWidget &w,
+    callback_fn_t<void(double, double, bool, double, double, std::uint8_t)>
+        callback,
+    std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_wheel_callback =
         std::make_tuple(std::move(callback), data);
 }
 
-void canvas_register_key_down_event(QWidget &w,
-                                    callback_fn_t<void(int)> callback,
-                                    std::uint8_t const *data) {
+void canvas_register_key_down_event(
+    QWidget &w, callback_fn_t<void(int, std::uint8_t, bool)> callback,
+    std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_key_down_callback =
         std::make_tuple(std::move(callback), data);
 }
 
-void canvas_register_key_up_event(QWidget &w, callback_fn_t<void(int)> callback,
-                                  std::uint8_t const *data) {
+void canvas_register_key_up_event(
+    QWidget &w, callback_fn_t<void(int, std::uint8_t)> callback,
+    std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_key_up_callback =
         std::make_tuple(std::move(callback), data);
 }
@@ -122,6 +274,25 @@ void canvas_register_key_char_event(
     QWidget &w, callback_fn_t<void(QString const &)> callback,
     std::uint8_t const *data) {
     static_cast<WinioCanvas &>(w).m_key_char_callback =
+        std::make_tuple(std::move(callback), data);
+}
+
+void canvas_register_focus_in_event(QWidget &w, callback_fn_t<void()> callback,
+                                    std::uint8_t const *data) {
+    static_cast<WinioCanvas &>(w).m_focus_in_callback =
+        std::make_tuple(std::move(callback), data);
+}
+
+void canvas_register_focus_out_event(QWidget &w, callback_fn_t<void()> callback,
+                                     std::uint8_t const *data) {
+    static_cast<WinioCanvas &>(w).m_focus_out_callback =
+        std::make_tuple(std::move(callback), data);
+}
+
+void canvas_register_context_menu_event(
+    QWidget &w, callback_fn_t<void(double, double)> callback,
+    std::uint8_t const *data) {
+    static_cast<WinioCanvas &>(w).m_context_menu_callback =
         std::make_tuple(std::move(callback), data);
 }
 

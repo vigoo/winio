@@ -7,6 +7,9 @@ pub use scroll_view::*;
 mod misc;
 pub use misc::*;
 
+mod canvas_input;
+pub use canvas_input::*;
+
 mod menu_bar;
 pub use menu_bar::*;
 

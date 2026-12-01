@@ -3,7 +3,8 @@ use wgpu::{Adapter, Device, Instance, PresentMode, Queue, Texture, TextureFormat
 use winio_elm::{Component, ComponentSender};
 use winio_handle::{AsContainer, BorrowedContainer};
 use winio_primitive::{
-    Enable, Failable, KeyCode, Layoutable, MouseButton, Point, Rect, Size, ToolTip, Vector, Visible,
+    CursorShape, Enable, Failable, Focusable, KeyEvent, Layoutable, MouseEvent, MouseMoveEvent,
+    MouseWheelEvent, Point, Rect, Size, ToolTip, Visible,
 };
 
 use crate::{
@@ -41,44 +42,60 @@ impl WgpuCanvasBase {
 
     pub(crate) fn present(&mut self, queue: &Queue) -> Result<()>;
 
+    pub(crate) fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    pub(crate) fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+
     pub(crate) async fn start<T>(&self, sender: &ComponentSender<T>) -> !
     where
         T: Component<Event = WgpuCanvasEvent>,
     {
         let fut_move = async {
             loop {
-                let p = self.widget.wait_mouse_move().await;
-                sender.output(WgpuCanvasEvent::MouseMove(p));
+                let ev = self.widget.wait_mouse_move().await;
+                sender.output(WgpuCanvasEvent::MouseMove(ev));
+            }
+        };
+        let fut_enter = async {
+            loop {
+                self.widget.wait_mouse_enter().await;
+                sender.output(WgpuCanvasEvent::MouseEnter);
+            }
+        };
+        let fut_leave = async {
+            loop {
+                self.widget.wait_mouse_leave().await;
+                sender.output(WgpuCanvasEvent::MouseLeave);
             }
         };
         let fut_down = async {
             loop {
-                let b = self.widget.wait_mouse_down().await;
-                sender.output(WgpuCanvasEvent::MouseDown(b));
+                let ev = self.widget.wait_mouse_down().await;
+                sender.output(WgpuCanvasEvent::MouseDown(ev));
             }
         };
         let fut_up = async {
             loop {
-                let b = self.widget.wait_mouse_up().await;
-                sender.output(WgpuCanvasEvent::MouseUp(b));
+                let ev = self.widget.wait_mouse_up().await;
+                sender.output(WgpuCanvasEvent::MouseUp(ev));
             }
         };
         let fut_wheel = async {
             loop {
-                let w = self.widget.wait_mouse_wheel().await;
-                sender.output(WgpuCanvasEvent::MouseWheel(w));
+                let ev = self.widget.wait_mouse_wheel().await;
+                sender.output(WgpuCanvasEvent::MouseWheel(ev));
             }
         };
         let fut_key_down = async {
             loop {
-                let event = self.widget.wait_key_down().await;
-                sender.output(WgpuCanvasEvent::KeyDown(event));
+                let ev = self.widget.wait_key_down().await;
+                sender.output(WgpuCanvasEvent::KeyDown(ev));
             }
         };
         let fut_key_up = async {
             loop {
-                let event = self.widget.wait_key_up().await;
-                sender.output(WgpuCanvasEvent::KeyUp(event));
+                let ev = self.widget.wait_key_up().await;
+                sender.output(WgpuCanvasEvent::KeyUp(ev));
             }
         };
         let fut_key_char = async {
@@ -87,17 +104,47 @@ impl WgpuCanvasBase {
                 sender.output(WgpuCanvasEvent::KeyChar(c));
             }
         };
+        let fut_focus_in = async {
+            loop {
+                self.widget.wait_focus_in().await;
+                sender.output(WgpuCanvasEvent::FocusIn);
+            }
+        };
+        let fut_focus_out = async {
+            loop {
+                self.widget.wait_focus_out().await;
+                sender.output(WgpuCanvasEvent::FocusOut);
+            }
+        };
+        let fut_context_menu = async {
+            loop {
+                let p = self.widget.wait_context_menu().await;
+                sender.output(WgpuCanvasEvent::ContextMenu(p));
+            }
+        };
         futures_util::join!(
             fut_move,
+            fut_enter,
+            fut_leave,
             fut_down,
             fut_up,
             fut_wheel,
             fut_key_down,
             fut_key_up,
-            fut_key_char
+            fut_key_char,
+            fut_focus_in,
+            fut_focus_out,
+            fut_context_menu
         )
         .0
     }
+}
+
+#[inherit_methods(from = "self.widget")]
+impl Focusable for WgpuCanvasBase {
+    fn focus(&mut self) -> Result<()>;
+
+    fn is_focused(&self) -> Result<bool>;
 }
 
 #[inherit_methods(from = "self.widget")]
@@ -223,6 +270,29 @@ impl WgpuCanvas {
     /// It must be called after the queue submission that renders into the
     /// frame is recorded.
     pub fn present(&mut self, queue: &Queue) -> Result<()>;
+
+    /// Set the cursor shape displayed when the pointer hovers over this canvas.
+    ///
+    /// ## Platform specific
+    /// * UIKit & Android: Touch platforms do not have a desktop pointer cursor
+    ///   (no-op).
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    /// Capture or release pointer events so mouse movement and button releases
+    /// continue to be delivered to this canvas even while the pointer moves
+    /// outside its bounds.
+    ///
+    /// ## Platform specific
+    /// * AppKit, GTK 4, UIKit & Android: Active drags are captured
+    ///   automatically by the platform toolkit.
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+}
+
+#[inherit_methods(from = "self.base")]
+impl Focusable for WgpuCanvas {
+    fn focus(&mut self) -> Result<()>;
+
+    fn is_focused(&self) -> Result<bool>;
 }
 
 #[inherit_methods(from = "self.base")]
@@ -266,23 +336,31 @@ impl Failable for WgpuCanvas {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum WgpuCanvasEvent {
-    /// The mouse moves.
-    MouseMove(Point),
-    /// The mouse button pressed down.
-    MouseDown(MouseButton),
-    /// The mouse button released.
-    MouseUp(MouseButton),
-    /// The mouse wheel rotated.
-    /// * `x`: Positive is right.
-    /// * `y`: Positive is up/forward.
-    MouseWheel(Vector),
+    /// The mouse moved over the canvas (or outside its bounds while captured).
+    MouseMove(MouseMoveEvent),
+    /// The mouse pointer entered the canvas bounds.
+    MouseEnter,
+    /// The mouse pointer left the canvas bounds.
+    MouseLeave,
+    /// A mouse button was pressed down.
+    MouseDown(MouseEvent),
+    /// A mouse button was released.
+    MouseUp(MouseEvent),
+    /// The mouse wheel or trackpad scrolled.
+    MouseWheel(MouseWheelEvent),
     /// A keyboard key was pressed down.
-    KeyDown(KeyCode),
+    KeyDown(KeyEvent),
     /// A keyboard key was released.
-    KeyUp(KeyCode),
+    KeyUp(KeyEvent),
     /// A Unicode character was produced directly by a key press. Text
     /// containing multiple characters produces one event per character.
     KeyChar(char),
+    /// The canvas gained keyboard focus.
+    FocusIn,
+    /// The canvas lost keyboard focus.
+    FocusOut,
+    /// A context menu was requested at the given canvas-local logical point.
+    ContextMenu(Point),
 }
 
 /// Messages of [`WgpuCanvas`].
@@ -297,6 +375,12 @@ pub enum WgpuCanvasMessage {
     SetVisible(bool),
     /// Set the tooltip.
     SetTooltip(String),
+    /// Set the hover cursor shape.
+    SetCursor(CursorShape),
+    /// Enable or disable pointer capture.
+    SetMouseCapture(bool),
+    /// Request keyboard focus.
+    Focus,
 }
 
 impl Component for WgpuCanvas {
@@ -335,6 +419,18 @@ impl Component for WgpuCanvas {
             }
             WgpuCanvasMessage::SetTooltip(tooltip) => {
                 self.set_tooltip(tooltip)?;
+                Ok(false)
+            }
+            WgpuCanvasMessage::SetCursor(cursor) => {
+                self.set_cursor(cursor)?;
+                Ok(false)
+            }
+            WgpuCanvasMessage::SetMouseCapture(capture) => {
+                self.set_mouse_capture(capture)?;
+                Ok(false)
+            }
+            WgpuCanvasMessage::Focus => {
+                self.focus()?;
                 Ok(false)
             }
         }

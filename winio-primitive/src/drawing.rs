@@ -1,6 +1,8 @@
 use euclid::*;
 use rgb::RGBA8;
 
+use crate::Modifiers;
+
 /// The logical space.
 pub struct LogicalSpace;
 
@@ -255,6 +257,129 @@ pub enum MouseButton {
     Other,
 }
 
+/// Standard cursor shapes that can be displayed over a widget.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Hash)]
+#[non_exhaustive]
+pub enum CursorShape {
+    /// Platform default arrow cursor.
+    #[default]
+    Default,
+    /// Pointing hand (e.g. clickable links/controls).
+    Pointer,
+    /// Open hand (grabbable/pannable surface).
+    OpenHand,
+    /// Closed/grabbing hand (active pan/drag).
+    ClosedHand,
+    /// Precision crosshair.
+    Crosshair,
+    /// Text I-beam cursor.
+    Text,
+    /// Horizontal resize (west-east).
+    ResizeWE,
+    /// Vertical resize (north-south).
+    ResizeNS,
+    /// Diagonal resize (north-west to south-east).
+    ResizeNWSE,
+    /// Diagonal resize (north-east to south-west).
+    ResizeNESW,
+    /// Four-way move cursor.
+    Move,
+    /// Action forbidden / not allowed.
+    NotAllowed,
+}
+
+/// A mouse button press or release event in widget-local logical coordinates.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub struct MouseEvent {
+    /// Cursor position in widget-local logical coordinates.
+    pub pos: Point,
+    /// The mouse button that was pressed or released.
+    pub button: MouseButton,
+    /// Keyboard modifiers held when the event occurred.
+    pub modifiers: Modifiers,
+    /// Click count (`1` for single click, `2` for double click, `3` for triple
+    /// click, etc.).
+    pub click_count: u8,
+}
+
+impl MouseEvent {
+    /// Create a new [`MouseEvent`].
+    #[inline]
+    pub const fn new(
+        pos: Point,
+        button: MouseButton,
+        modifiers: Modifiers,
+        click_count: u8,
+    ) -> Self {
+        Self {
+            pos,
+            button,
+            modifiers,
+            click_count,
+        }
+    }
+}
+
+/// A mouse movement event in widget-local logical coordinates.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub struct MouseMoveEvent {
+    /// Cursor position in widget-local logical coordinates. May fall outside
+    /// `[0, size]` while mouse capture is active.
+    pub pos: Point,
+    /// Keyboard modifiers held when the event occurred.
+    pub modifiers: Modifiers,
+}
+
+impl MouseMoveEvent {
+    /// Create a new [`MouseMoveEvent`].
+    #[inline]
+    pub const fn new(pos: Point, modifiers: Modifiers) -> Self {
+        Self { pos, modifiers }
+    }
+}
+
+/// Units of a [`MouseWheelEvent::delta`].
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Hash)]
+pub enum WheelDeltaMode {
+    /// Discrete scroll lines/notches (typical mouse wheel).
+    #[default]
+    Lines,
+    /// Continuous logical pixels (typical high-precision trackpad / touch
+    /// scroll).
+    Pixels,
+}
+
+/// A mouse wheel or trackpad scroll event in widget-local logical coordinates.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub struct MouseWheelEvent {
+    /// Scroll delta (`x > 0` is right, `y > 0` is up/forward).
+    pub delta: Vector,
+    /// Whether `delta` is measured in lines or logical pixels.
+    pub mode: WheelDeltaMode,
+    /// Cursor position in widget-local logical coordinates.
+    pub pos: Point,
+    /// Keyboard modifiers held when the event occurred.
+    pub modifiers: Modifiers,
+}
+
+impl MouseWheelEvent {
+    /// Create a new [`MouseWheelEvent`].
+    #[inline]
+    pub const fn new(
+        delta: Vector,
+        mode: WheelDeltaMode,
+        pos: Point,
+        modifiers: Modifiers,
+    ) -> Self {
+        Self {
+            delta,
+            mode,
+            pos,
+            modifiers,
+        }
+    }
+}
+
 /// Tick position choices.
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub enum TickPosition {
@@ -307,5 +432,33 @@ mod tests {
             contrast_text(Color::new(140, 140, 140, 0xFF)),
             Color::new(0x00, 0x00, 0x00, 0xFF)
         );
+    }
+
+    #[test]
+    fn mouse_and_cursor_event_defaults_and_constructors() {
+        assert_eq!(CursorShape::default(), CursorShape::Default);
+        assert_eq!(WheelDeltaMode::default(), WheelDeltaMode::Lines);
+
+        let mods = Modifiers::SHIFT | Modifiers::CONTROL;
+        let down = MouseEvent::new(Point::new(-12.5, 42.0), MouseButton::Right, mods, 2);
+        assert_eq!(down.pos, Point::new(-12.5, 42.0));
+        assert_eq!(down.button, MouseButton::Right);
+        assert_eq!(down.modifiers, mods);
+        assert_eq!(down.click_count, 2);
+
+        let mv = MouseMoveEvent::new(Point::new(-5.0, -10.0), Modifiers::ALT);
+        assert_eq!(mv.pos.x, -5.0);
+        assert_eq!(mv.modifiers, Modifiers::ALT);
+
+        let wheel = MouseWheelEvent::new(
+            Vector::new(1.5, -3.0),
+            WheelDeltaMode::Pixels,
+            Point::new(10.0, 20.0),
+            Modifiers::META,
+        );
+        assert_eq!(wheel.mode, WheelDeltaMode::Pixels);
+        assert_eq!(wheel.delta, Vector::new(1.5, -3.0));
+        assert_eq!(wheel.pos, Point::new(10.0, 20.0));
+        assert_eq!(wheel.modifiers, Modifiers::META);
     }
 }

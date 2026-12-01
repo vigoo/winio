@@ -1,4 +1,9 @@
-use std::{cell::Cell, mem::ManuallyDrop, ops::Deref, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    mem::ManuallyDrop,
+    ops::Deref,
+    rc::Rc,
+};
 
 use inherit_methods_macro::inherit_methods;
 use send_wrapper::SendWrapper;
@@ -31,34 +36,105 @@ use windows::Win32::{
     },
 };
 use windows_core::{BOOL, Interface};
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::GetDoubleClickTime,
+    WindowsAndMessaging::{
+        GetMessageTime, GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWHEELSCROLLLINES,
+        SystemParametersInfoW, WHEEL_DELTA,
+    },
+};
 use winio_callback::Callback;
 use winio_handle::AsContainer;
-use winio_primitive::{ColorTheme, KeyCode, MouseButton, Point, Size, Vector};
+use winio_primitive::{
+    ColorTheme, CursorShape, KeyEvent, MouseButton, MouseEvent, MouseMoveEvent, MouseWheelEvent,
+    Point, Size, Vector, WheelDeltaMode,
+};
 pub use winio_ui_windows_common::{
     Brush, DrawingContext, DrawingImage, DrawingPath, DrawingPathBuilder, Pen,
 };
 use winio_ui_windows_common::{ContextOwner, d2d1_factory, dwrite_factory};
 use winui3::Microsoft::UI::{
-    Input::{PointerDeviceType, PointerPointProperties},
-    Xaml::{Controls as MUXC, Input as MUXI, Media::DxInterop::ISwapChainPanelNative},
+    Input::{
+        InputCursor, InputSystemCursor, InputSystemCursorShape, PointerDeviceType,
+        PointerPointProperties, PointerUpdateKind,
+    },
+    Xaml::{Controls as MUXC, FocusState, Input as MUXI, Media::DxInterop::ISwapChainPanelNative},
 };
 
 use crate::{
     Error, GlobalRuntime, Result, Widget, color_theme, get_root_window,
-    platform::keyboard::Keyboard, widgets::Convertible,
+    platform::keyboard::{Keyboard, modifiers_from_winrt},
+    widgets::Convertible,
 };
 
 type CompositionScale = SendWrapper<Rc<Cell<(f32, f32)>>>;
 
+fn wheel_scroll_lines() -> f64 {
+    let mut lines: u32 = 3;
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            std::ptr::addr_of_mut!(lines).cast(),
+            0,
+        );
+    }
+    if lines == u32::MAX { 3.0 } else { lines as f64 }
+}
+
+#[derive(Debug, Default)]
+struct ClickTracker {
+    last_time: Cell<u32>,
+    last_button: Cell<Option<MouseButton>>,
+    last_pos: Cell<(f64, f64)>,
+    count: Cell<u8>,
+}
+
+impl ClickTracker {
+    fn next(&self, button: MouseButton, pos: Point) -> u8 {
+        let now = unsafe { GetMessageTime() as u32 };
+        let dbl_time = unsafe { GetDoubleClickTime() };
+        let max_dx = unsafe { (GetSystemMetrics(SM_CXDOUBLECLK) / 2).max(2) as f64 };
+        let max_dy = unsafe { (GetSystemMetrics(SM_CYDOUBLECLK) / 2).max(2) as f64 };
+        let elapsed = now.wrapping_sub(self.last_time.get());
+        let (lx, ly) = self.last_pos.get();
+        let same_spot = self.last_button.get() == Some(button)
+            && elapsed <= dbl_time
+            && (pos.x - lx).abs() <= max_dx
+            && (pos.y - ly).abs() <= max_dy;
+        let count = if same_spot {
+            self.count.get().saturating_add(1)
+        } else {
+            1
+        };
+        self.last_time.set(now);
+        self.last_button.set(Some(button));
+        self.last_pos.set((pos.x, pos.y));
+        self.count.set(count);
+        count
+    }
+
+    fn current(&self) -> u8 {
+        self.count.get().max(1)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct CanvasImpl {
-    on_press: SendWrapper<Rc<Callback<MouseButton>>>,
-    on_release: SendWrapper<Rc<Callback<MouseButton>>>,
-    on_move: SendWrapper<Rc<Callback<Point>>>,
-    on_wheel: SendWrapper<Rc<Callback<Vector>>>,
+    on_press: SendWrapper<Rc<Callback<MouseEvent>>>,
+    on_release: SendWrapper<Rc<Callback<MouseEvent>>>,
+    on_move: SendWrapper<Rc<Callback<MouseMoveEvent>>>,
+    on_enter: SendWrapper<Rc<Callback<()>>>,
+    on_leave: SendWrapper<Rc<Callback<()>>>,
+    on_wheel: SendWrapper<Rc<Callback<MouseWheelEvent>>>,
+    on_focus_in: SendWrapper<Rc<Callback<()>>>,
+    on_focus_out: SendWrapper<Rc<Callback<()>>>,
+    on_context_menu: SendWrapper<Rc<Callback<Point>>>,
+    active_pointer: SendWrapper<Rc<RefCell<Option<MUXI::Pointer>>>>,
     keyboard: Keyboard,
     composition_scale: CompositionScale,
     handle: Widget,
+    control: MUXC::UserControl,
     panel: MUXC::SwapChainPanel,
 }
 
@@ -88,18 +164,31 @@ impl CanvasImpl {
                 .forget();
         }
 
-        let mouse_button_cache = SendWrapper::new(Rc::new(Cell::new(MouseButton::Other)));
+        let click_tracker = SendWrapper::new(Rc::new(ClickTracker::default()));
+        let active_pointer: SendWrapper<Rc<RefCell<Option<MUXI::Pointer>>>> =
+            SendWrapper::new(Rc::new(RefCell::new(None)));
+
         let on_press = SendWrapper::new(Rc::new(Callback::new()));
         {
             let on_press = on_press.clone();
-            let mouse_button_cache = mouse_button_cache.clone();
+            let click_tracker = click_tracker.clone();
+            let active_pointer = active_pointer.clone();
             panel
                 .PointerPressed(move |sender, args| {
                     let panel = sender.ok()?.cast::<MUXC::SwapChainPanel>()?;
                     let args = args.ok()?;
-                    let mouse = mouse_button(&panel, args)?;
-                    mouse_button_cache.set(mouse);
-                    on_press.signal::<GlobalRuntime>(mouse);
+                    let pt = args.GetCurrentPoint(&panel)?;
+                    let mouse = mouse_button(&panel, args, &pt.Properties()?)?;
+                    let pos = Point::from_native(pt.Position()?);
+                    let mods = modifiers_from_winrt(args.KeyModifiers()?);
+                    let click_count = click_tracker.next(mouse, pos);
+                    *active_pointer.borrow_mut() = args.Pointer().ok();
+                    on_press.signal::<GlobalRuntime>(MouseEvent::new(
+                        pos,
+                        mouse,
+                        mods,
+                        click_count,
+                    ));
                     Ok(())
                 })?
                 .forget();
@@ -107,12 +196,41 @@ impl CanvasImpl {
         let on_release = SendWrapper::new(Rc::new(Callback::new()));
         {
             let on_release = on_release.clone();
-            let mouse_button_cache = mouse_button_cache.clone();
+            let click_tracker = click_tracker.clone();
+            let active_pointer = active_pointer.clone();
             panel
-                .PointerReleased(move |_, _| {
-                    let mouse = mouse_button_cache.get();
-                    on_release.signal::<GlobalRuntime>(mouse);
-                    mouse_button_cache.set(MouseButton::Other);
+                .PointerReleased(move |sender, args| {
+                    let panel = sender.ok()?.cast::<MUXC::SwapChainPanel>()?;
+                    let args = args.ok()?;
+                    let pt = args.GetCurrentPoint(&panel)?;
+                    let mouse = mouse_button(&panel, args, &pt.Properties()?)?;
+                    let pos = Point::from_native(pt.Position()?);
+                    let mods = modifiers_from_winrt(args.KeyModifiers()?);
+                    on_release.signal::<GlobalRuntime>(MouseEvent::new(
+                        pos,
+                        mouse,
+                        mods,
+                        click_tracker.current(),
+                    ));
+                    *active_pointer.borrow_mut() = None;
+                    Ok(())
+                })?
+                .forget();
+        }
+        {
+            let active_pointer = active_pointer.clone();
+            panel
+                .PointerCanceled(move |_, _| {
+                    *active_pointer.borrow_mut() = None;
+                    Ok(())
+                })?
+                .forget();
+        }
+        {
+            let active_pointer = active_pointer.clone();
+            panel
+                .PointerCaptureLost(move |_, _| {
+                    *active_pointer.borrow_mut() = None;
                     Ok(())
                 })?
                 .forget();
@@ -125,7 +243,29 @@ impl CanvasImpl {
                     let panel = sender.ok()?.cast::<MUXC::SwapChainPanel>()?;
                     let args = args.ok()?;
                     let point = args.GetCurrentPoint(&panel)?;
-                    on_move.signal::<GlobalRuntime>(Point::from_native(point.Position()?));
+                    let pos = Point::from_native(point.Position()?);
+                    let mods = modifiers_from_winrt(args.KeyModifiers()?);
+                    on_move.signal::<GlobalRuntime>(MouseMoveEvent::new(pos, mods));
+                    Ok(())
+                })?
+                .forget();
+        }
+        let on_enter = SendWrapper::new(Rc::new(Callback::new()));
+        {
+            let on_enter = on_enter.clone();
+            panel
+                .PointerEntered(move |_, _| {
+                    on_enter.signal::<GlobalRuntime>(());
+                    Ok(())
+                })?
+                .forget();
+        }
+        let on_leave = SendWrapper::new(Rc::new(Callback::new()));
+        {
+            let on_leave = on_leave.clone();
+            panel
+                .PointerExited(move |_, _| {
+                    on_leave.signal::<GlobalRuntime>(());
                     Ok(())
                 })?
                 .forget();
@@ -138,12 +278,64 @@ impl CanvasImpl {
                     let panel = sender.ok()?.cast::<MUXC::SwapChainPanel>()?;
                     let args = args.ok()?;
                     let point = args.GetCurrentPoint(&panel)?;
+                    let pos = Point::from_native(point.Position()?);
+                    let mods = modifiers_from_winrt(args.KeyModifiers()?);
                     let props = point.Properties()?;
-                    let delta = props.MouseWheelDelta()?;
-                    let orient = props.Orientation()? / 180.0 * std::f32::consts::PI;
-                    let deltay = orient.cos() as f64 * delta as f64;
-                    let deltax = -orient.sin() as f64 * delta as f64;
-                    on_wheel.signal::<GlobalRuntime>(Vector::new(deltax, deltay));
+                    let delta =
+                        props.MouseWheelDelta()? as f64 / WHEEL_DELTA as f64 * wheel_scroll_lines();
+                    let vec = if props.IsHorizontalMouseWheel()? {
+                        Vector::new(delta, 0.0)
+                    } else {
+                        Vector::new(0.0, delta)
+                    };
+                    on_wheel.signal::<GlobalRuntime>(MouseWheelEvent::new(
+                        vec,
+                        WheelDeltaMode::Lines,
+                        pos,
+                        mods,
+                    ));
+                    Ok(())
+                })?
+                .forget();
+        }
+        let on_focus_in = SendWrapper::new(Rc::new(Callback::new()));
+        {
+            let on_focus_in = on_focus_in.clone();
+            control
+                .GotFocus(move |_, _| {
+                    on_focus_in.signal::<GlobalRuntime>(());
+                    Ok(())
+                })?
+                .forget();
+        }
+        let on_focus_out = SendWrapper::new(Rc::new(Callback::new()));
+        {
+            let on_focus_out = on_focus_out.clone();
+            control
+                .LostFocus(move |_, _| {
+                    on_focus_out.signal::<GlobalRuntime>(());
+                    Ok(())
+                })?
+                .forget();
+        }
+        let on_context_menu = SendWrapper::new(Rc::new(Callback::new()));
+        {
+            let on_context_menu = on_context_menu.clone();
+            panel
+                .ContextRequested(move |sender, args| {
+                    let panel = sender.ok()?.cast::<MUXC::SwapChainPanel>()?;
+                    let args = args.ok()?;
+                    let mut pt = windows::Foundation::Point { X: 0.0, Y: 0.0 };
+                    let pos = if args.TryGetPosition(&panel, &mut pt)? {
+                        Point::from_native(pt)
+                    } else {
+                        Point::new(
+                            panel.ActualWidth().unwrap_or(0.0) / 2.0,
+                            panel.ActualHeight().unwrap_or(0.0) / 2.0,
+                        )
+                    };
+                    args.SetHandled(true)?;
+                    on_context_menu.signal::<GlobalRuntime>(pos);
                     Ok(())
                 })?
                 .forget();
@@ -155,10 +347,17 @@ impl CanvasImpl {
             on_press,
             on_release,
             on_move,
+            on_enter,
+            on_leave,
             on_wheel,
+            on_focus_in,
+            on_focus_out,
+            on_context_menu,
+            active_pointer,
             keyboard,
             composition_scale,
             handle,
+            control,
             panel,
         })
     }
@@ -183,32 +382,91 @@ impl CanvasImpl {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()> {
+        let shape = match cursor {
+            CursorShape::Default => InputSystemCursorShape::Arrow,
+            CursorShape::Pointer | CursorShape::OpenHand => InputSystemCursorShape::Hand,
+            CursorShape::ClosedHand | CursorShape::Move => InputSystemCursorShape::SizeAll,
+            CursorShape::Crosshair => InputSystemCursorShape::Cross,
+            CursorShape::Text => InputSystemCursorShape::IBeam,
+            CursorShape::ResizeWE => InputSystemCursorShape::SizeWestEast,
+            CursorShape::ResizeNS => InputSystemCursorShape::SizeNorthSouth,
+            CursorShape::ResizeNWSE => InputSystemCursorShape::SizeNorthwestSoutheast,
+            CursorShape::ResizeNESW => InputSystemCursorShape::SizeNortheastSouthwest,
+            CursorShape::NotAllowed => InputSystemCursorShape::UniversalNo,
+            _ => InputSystemCursorShape::Arrow,
+        };
+        let input_cursor: InputCursor = InputSystemCursor::Create(shape)?.cast()?;
+        self.panel.SetProtectedCursor(&input_cursor)?;
+        Ok(())
+    }
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
+        if capture {
+            if let Some(ptr) = self.active_pointer.borrow().as_ref() {
+                let _ = self.panel.CapturePointer(ptr)?;
+            }
+        } else {
+            self.panel.ReleasePointerCaptures()?;
+        }
+        Ok(())
+    }
+
+    pub fn focus(&mut self) -> Result<()> {
+        self.control.Focus(FocusState::Programmatic)?;
+        Ok(())
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        Ok(self.control.FocusState()? != FocusState::Unfocused)
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.on_press.wait().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.on_release.wait().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.on_move.wait().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.on_enter.wait().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.on_leave.wait().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.on_wheel.wait().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.keyboard.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.keyboard.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.keyboard.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.on_focus_in.wait().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.on_focus_out.wait().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.on_context_menu.wait().await
     }
 
     pub fn composition_scale(&self) -> (f32, f32) {
@@ -249,28 +507,33 @@ impl Deref for CanvasImpl {
 winio_handle::impl_as_widget!(CanvasImpl, handle);
 
 fn mouse_button(
-    panel: &MUXC::SwapChainPanel,
+    _panel: &MUXC::SwapChainPanel,
     args: &MUXI::PointerRoutedEventArgs,
+    props: &PointerPointProperties,
 ) -> Result<MouseButton> {
     let pointer = args.Pointer()?;
     if pointer.PointerDeviceType() == Ok(PointerDeviceType::Mouse) {
-        let pt = args.GetCurrentPoint(panel)?;
-        let props = pt.Properties()?;
-        mouse_button_from_point(&props)
+        mouse_button_from_point(props)
     } else {
         Ok(MouseButton::Other)
     }
 }
 
 fn mouse_button_from_point(props: &PointerPointProperties) -> Result<MouseButton> {
-    let res = if props.IsLeftButtonPressed()? {
-        MouseButton::Left
-    } else if props.IsRightButtonPressed()? {
-        MouseButton::Right
-    } else if props.IsMiddleButtonPressed()? {
-        MouseButton::Middle
-    } else {
-        MouseButton::Other
+    let res = match props.PointerUpdateKind()? {
+        PointerUpdateKind::LeftButtonPressed | PointerUpdateKind::LeftButtonReleased => {
+            MouseButton::Left
+        }
+        PointerUpdateKind::RightButtonPressed | PointerUpdateKind::RightButtonReleased => {
+            MouseButton::Right
+        }
+        PointerUpdateKind::MiddleButtonPressed | PointerUpdateKind::MiddleButtonReleased => {
+            MouseButton::Middle
+        }
+        _ if props.IsLeftButtonPressed()? => MouseButton::Left,
+        _ if props.IsRightButtonPressed()? => MouseButton::Right,
+        _ if props.IsMiddleButtonPressed()? => MouseButton::Middle,
+        _ => MouseButton::Other,
     };
     Ok(res)
 }
@@ -486,6 +749,14 @@ impl Canvas {
 
     pub fn scale_factor(&self) -> Result<f64>;
 
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+
+    pub fn focus(&mut self) -> Result<()>;
+
+    pub fn is_focused(&self) -> Result<bool>;
+
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         let size = self.size()?;
         let (scalex, scaley) = self.handle.composition_scale();
@@ -513,32 +784,52 @@ impl Canvas {
         Ok(())
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.handle.wait_mouse_down().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.handle.wait_mouse_up().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.handle.wait_mouse_move().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.handle.wait_mouse_enter().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.handle.wait_mouse_leave().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.handle.wait_mouse_wheel().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.handle.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.handle.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.handle.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.handle.wait_focus_in().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.handle.wait_focus_out().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.handle.wait_context_menu().await
     }
 }
 

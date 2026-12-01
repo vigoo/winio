@@ -2,10 +2,28 @@ use std::cell::Cell;
 
 use objc2_app_kit::{self as appkit, NSEvent, NSEventModifierFlags};
 use winio_callback::Callback;
-use winio_primitive::KeyCode;
+use winio_primitive::{KeyCode, KeyEvent, Modifiers};
 
 use super::key_codes as vk;
 use crate::{GlobalRuntime, KeyCharCallback, character_key, from_nsstring};
+
+#[inline]
+pub(crate) fn modifiers_from_ns(flags: NSEventModifierFlags) -> Modifiers {
+    let mut mods = Modifiers::empty();
+    if flags.contains(NSEventModifierFlags::Shift) {
+        mods |= Modifiers::SHIFT;
+    }
+    if flags.contains(NSEventModifierFlags::Control) {
+        mods |= Modifiers::CONTROL;
+    }
+    if flags.contains(NSEventModifierFlags::Option) {
+        mods |= Modifiers::ALT;
+    }
+    if flags.contains(NSEventModifierFlags::Command) {
+        mods |= Modifiers::META;
+    }
+    mods
+}
 
 const ESCAPE_CHARACTER: u32 = '\u{1b}' as u32;
 
@@ -109,19 +127,27 @@ const MODIFIERS: [(NSEventModifierFlags, KeyCode); 4] = [
 
 #[derive(Debug, Default)]
 pub(crate) struct Keyboard {
-    key_down: Callback<KeyCode>,
-    key_up: Callback<KeyCode>,
+    key_down: Callback<KeyEvent>,
+    key_up: Callback<KeyEvent>,
     key_char: KeyCharCallback,
     modifiers: Cell<usize>,
 }
 
 impl Keyboard {
     pub fn key_down(&self, event: &NSEvent) {
-        self.key_down.signal::<GlobalRuntime>(key_code(event));
+        self.key_down.signal::<GlobalRuntime>(KeyEvent::new(
+            key_code(event),
+            modifiers_from_ns(event.modifierFlags()),
+            event.isARepeat(),
+        ));
     }
 
     pub fn key_up(&self, event: &NSEvent) {
-        self.key_up.signal::<GlobalRuntime>(key_code(event));
+        self.key_up.signal::<GlobalRuntime>(KeyEvent::new(
+            key_code(event),
+            modifiers_from_ns(event.modifierFlags()),
+            false,
+        ));
     }
 
     pub fn key_char(&self, event: &NSEvent) {
@@ -142,14 +168,17 @@ impl Keyboard {
 
     pub fn flags_changed(&self, flags: NSEventModifierFlags) {
         let previous = NSEventModifierFlags::from_bits_retain(self.modifiers.replace(flags.bits()));
+        let mods = modifiers_from_ns(flags);
         // Aggregate left/right modifiers so releasing one Shift key while the
         // other is held does not report that Shift is no longer pressed.
         for (flag, code) in MODIFIERS {
             if previous.contains(flag) != flags.contains(flag) {
                 if flags.contains(flag) {
-                    self.key_down.signal::<GlobalRuntime>(code);
+                    self.key_down
+                        .signal::<GlobalRuntime>(KeyEvent::new(code, mods, false));
                 } else {
-                    self.key_up.signal::<GlobalRuntime>(code);
+                    self.key_up
+                        .signal::<GlobalRuntime>(KeyEvent::new(code, mods, false));
                 }
             }
         }
@@ -157,16 +186,18 @@ impl Keyboard {
         if previous.contains(NSEventModifierFlags::CapsLock)
             != flags.contains(NSEventModifierFlags::CapsLock)
         {
-            self.key_down.signal::<GlobalRuntime>(KeyCode::CapsLock);
-            self.key_up.signal::<GlobalRuntime>(KeyCode::CapsLock);
+            self.key_down
+                .signal::<GlobalRuntime>(KeyEvent::new(KeyCode::CapsLock, mods, false));
+            self.key_up
+                .signal::<GlobalRuntime>(KeyEvent::new(KeyCode::CapsLock, mods, false));
         }
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.key_down.wait().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.key_up.wait().await
     }
 

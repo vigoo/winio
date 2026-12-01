@@ -1,8 +1,26 @@
 use objc2_ui_kit::{UIKey, UIKeyModifierFlags, UIKeyboardHIDUsage as Key};
 use winio_callback::Callback;
-use winio_primitive::KeyCode;
+use winio_primitive::{KeyCode, KeyEvent, Modifiers};
 
 use crate::{GlobalRuntime, KeyCharCallback, character_key, from_nsstring};
+
+#[inline]
+pub(crate) fn modifiers_from_ui(flags: UIKeyModifierFlags) -> Modifiers {
+    let mut mods = Modifiers::empty();
+    if flags.contains(UIKeyModifierFlags::Shift) {
+        mods |= Modifiers::SHIFT;
+    }
+    if flags.contains(UIKeyModifierFlags::Control) {
+        mods |= Modifiers::CONTROL;
+    }
+    if flags.contains(UIKeyModifierFlags::Alternate) {
+        mods |= Modifiers::ALT;
+    }
+    if flags.contains(UIKeyModifierFlags::Command) {
+        mods |= Modifiers::META;
+    }
+    mods
+}
 
 pub(crate) fn key_code(key: &UIKey) -> KeyCode {
     match key.keyCode() {
@@ -47,18 +65,26 @@ pub(crate) fn key_code(key: &UIKey) -> KeyCode {
 
 #[derive(Debug, Default)]
 pub(crate) struct Keyboard {
-    key_down: Callback<KeyCode>,
-    key_up: Callback<KeyCode>,
+    key_down: Callback<KeyEvent>,
+    key_up: Callback<KeyEvent>,
     key_char: KeyCharCallback,
 }
 
 impl Keyboard {
     pub fn key_down(&self, key: &UIKey) {
-        self.key_down.signal::<GlobalRuntime>(key_code(key));
+        self.key_down.signal::<GlobalRuntime>(KeyEvent::new(
+            key_code(key),
+            modifiers_from_ui(key.modifierFlags()),
+            false,
+        ));
     }
 
     pub fn key_up(&self, key: &UIKey) {
-        self.key_up.signal::<GlobalRuntime>(key_code(key));
+        self.key_up.signal::<GlobalRuntime>(KeyEvent::new(
+            key_code(key),
+            modifiers_from_ui(key.modifierFlags()),
+            false,
+        ));
     }
 
     pub fn key_char(&self, key: &UIKey) {
@@ -82,11 +108,11 @@ impl Keyboard {
         self.key_char.signal(&key.characters());
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.key_down.wait().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.key_up.wait().await
     }
 

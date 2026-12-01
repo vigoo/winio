@@ -5,18 +5,38 @@ use std::{
 
 use jni::{
     Env,
+    objects::JObject,
     refs::{LoaderContext, Reference},
 };
 use jni_min_helper::{DynamicProxy, JBoolean};
 use ndk_sys as ndk;
 use winio_callback::SyncCallback;
-use winio_primitive::KeyCode;
+use winio_primitive::{KeyCode, KeyEvent as WinioKeyEvent, Modifiers};
 
 use crate::{
     Result,
-    java::android::view::{KeyEvent, View, ViewOnKeyListener},
+    java::android::view::{KeyEvent, View, ViewOnFocusChangeListener, ViewOnKeyListener},
     runtime::AndroidRuntime,
 };
+
+#[inline]
+pub(crate) fn modifiers_from_android(meta: i32) -> Modifiers {
+    let meta = meta as u32;
+    let mut mods = Modifiers::empty();
+    if meta & ndk::AMETA_SHIFT_ON != 0 {
+        mods |= Modifiers::SHIFT;
+    }
+    if meta & ndk::AMETA_CTRL_ON != 0 {
+        mods |= Modifiers::CONTROL;
+    }
+    if meta & ndk::AMETA_ALT_ON != 0 {
+        mods |= Modifiers::ALT;
+    }
+    if meta & ndk::AMETA_META_ON != 0 {
+        mods |= Modifiers::META;
+    }
+    mods
+}
 
 pub(crate) fn key_code(env: &mut Env<'_>, event: &KeyEvent<'_>) -> jni::errors::Result<KeyCode> {
     Ok(match event.get_key_code(env)? as u32 {
@@ -73,11 +93,15 @@ fn unicode_char(value: i32) -> Option<char> {
 
 #[derive(Debug)]
 pub(crate) struct Keyboard {
-    key_down: Arc<SyncCallback<KeyCode>>,
-    key_up: Arc<SyncCallback<KeyCode>>,
+    key_down: Arc<SyncCallback<WinioKeyEvent>>,
+    key_up: Arc<SyncCallback<WinioKeyEvent>>,
     key_char: Arc<KeyCharCallback>,
+    focus_in: Arc<SyncCallback<()>>,
+    focus_out: Arc<SyncCallback<()>>,
     #[allow(dead_code)]
     key_proxy: DynamicProxy,
+    #[allow(dead_code)]
+    focus_proxy: DynamicProxy,
 }
 
 impl Keyboard {
@@ -85,6 +109,8 @@ impl Keyboard {
         let key_down = Arc::new(SyncCallback::new());
         let key_up = Arc::new(SyncCallback::new());
         let key_char = Arc::new(KeyCharCallback::default());
+        let focus_in = Arc::new(SyncCallback::new());
+        let focus_out = Arc::new(SyncCallback::new());
         let key_proxy = DynamicProxy::build(
             env,
             &LoaderContext::None,
@@ -105,10 +131,13 @@ impl Keyboard {
                         return Ok(JBoolean::new(env, false)?.into());
                     }
                     let code = key_code(env, &event)?;
+                    let modifiers = event.get_meta_state(env)?;
+                    let mods = modifiers_from_android(modifiers);
                     let mut handled = code != KeyCode::Unidentified;
                     if action == ndk::AKEY_EVENT_ACTION_DOWN {
-                        key_down.signal::<AndroidRuntime>(code);
-                        let modifiers = event.get_meta_state(env)?;
+                        let is_repeat = event.get_repeat_count(env)? > 0;
+                        key_down
+                            .signal::<AndroidRuntime>(WinioKeyEvent::new(code, mods, is_repeat));
                         if modifiers as u32 & ndk::AMETA_META_ON == 0
                             && let Some(c) = unicode_char(event.get_unicode_char(env, modifiers)?)
                         {
@@ -116,7 +145,7 @@ impl Keyboard {
                             handled = true;
                         }
                     } else {
-                        key_up.signal::<AndroidRuntime>(code);
+                        key_up.signal::<AndroidRuntime>(WinioKeyEvent::new(code, mods, false));
                     }
                     // Let Android handle device/system keys outside our
                     // portable set.
@@ -124,26 +153,58 @@ impl Keyboard {
                 }
             },
         )?;
+        let focus_proxy = DynamicProxy::build(
+            env,
+            &LoaderContext::None,
+            [ViewOnFocusChangeListener::class_name()],
+            {
+                let focus_in = focus_in.clone();
+                let focus_out = focus_out.clone();
+                move |env, _method, args| {
+                    // onFocusChange(View v, boolean hasFocus)
+                    let has_focus = args.get_element(env, 1)?;
+                    let has_focus = unsafe { JBoolean::from_raw(env, has_focus.into_raw()) };
+                    if has_focus.value(env)? {
+                        focus_in.signal::<AndroidRuntime>(());
+                    } else {
+                        focus_out.signal::<AndroidRuntime>(());
+                    }
+                    Ok(JObject::null())
+                }
+            },
+        )?;
         view.set_focusable_in_touch_mode(env, true)?;
         view.set_on_key_listener(env, &key_proxy)?;
+        view.set_on_focus_change_listener(env, &focus_proxy)?;
         Ok(Self {
             key_down,
             key_up,
             key_char,
+            focus_in,
+            focus_out,
             key_proxy,
+            focus_proxy,
         })
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> WinioKeyEvent {
         self.key_down.wait().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> WinioKeyEvent {
         self.key_up.wait().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.key_char.wait().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.focus_in.wait().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.focus_out.wait().await
     }
 }
 

@@ -4,8 +4,9 @@ use image::DynamicImage;
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, Font, KeyCode, LinearGradientBrush, Measurement, MouseButton,
-    Point, RadialGradientBrush, Rect, RelativePoint, Size, SolidColorBrush, Transform, Vector,
+    BitmapRect, BitmapSize, BrushPen, CursorShape, Font, KeyEvent, LinearGradientBrush,
+    Measurement, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, RadialGradientBrush, Rect,
+    RelativePoint, Size, SolidColorBrush, Transform,
 };
 
 use crate::{Result, Widget, not_impl};
@@ -47,35 +48,71 @@ impl Canvas {
         not_impl()
     }
 
+    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn focus(&mut self) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        not_impl()
+    }
+
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         not_impl()
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         not_impl()
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub async fn wait_mouse_enter(&self) {
         not_impl()
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_leave(&self) {
         not_impl()
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         not_impl()
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         not_impl()
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
+        not_impl()
+    }
+
+    pub async fn wait_key_down(&self) -> KeyEvent {
+        not_impl()
+    }
+
+    pub async fn wait_key_up(&self) -> KeyEvent {
         not_impl()
     }
 
     pub async fn wait_key_char(&self) -> char {
+        not_impl()
+    }
+
+    pub async fn wait_focus_in(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_focus_out(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
         not_impl()
     }
 }

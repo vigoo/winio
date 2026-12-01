@@ -2,7 +2,8 @@ use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
 use winio_handle::BorrowedContainer;
 use winio_primitive::{
-    Enable, Failable, KeyCode, Layoutable, MouseButton, Point, Rect, Size, ToolTip, Vector, Visible,
+    CursorShape, Enable, Failable, Focusable, KeyEvent, Layoutable, MouseEvent, MouseMoveEvent,
+    MouseWheelEvent, Point, Rect, Size, ToolTip, Visible,
 };
 
 use crate::{
@@ -33,10 +34,41 @@ impl Canvas {
     pub fn scale_factor(&self) -> Result<f64> {
         self.widget.scale_factor()
     }
+
+    /// Set the cursor shape displayed when the pointer hovers over this canvas.
+    ///
+    /// ## Platform specific
+    /// * UIKit & Android: Touch platforms do not have a desktop pointer cursor
+    ///   (no-op).
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()> {
+        self.widget.set_cursor(cursor)
+    }
+
+    /// Capture or release pointer events so mouse movement and button releases
+    /// continue to be delivered to this canvas even while the pointer moves
+    /// outside its bounds.
+    ///
+    /// ## Platform specific
+    /// * AppKit: macOS automatically delivers drag and release events to the
+    ///   pressed view between `mouseDown:` and `mouseUp:`.
+    /// * GTK 4: Pointer grabs during active drags are managed implicitly by the
+    ///   gesture/event controller.
+    /// * UIKit & Android: Touch gestures are captured automatically by the
+    ///   originating view.
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
+        self.widget.set_mouse_capture(capture)
+    }
 }
 
 impl Failable for Canvas {
     type Error = Error;
+}
+
+#[inherit_methods(from = "self.widget")]
+impl Focusable for Canvas {
+    fn focus(&mut self) -> Result<()>;
+
+    fn is_focused(&self) -> Result<bool>;
 }
 
 #[inherit_methods(from = "self.widget")]
@@ -75,23 +107,31 @@ impl Layoutable for Canvas {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum CanvasEvent {
-    /// The mouse moves.
-    MouseMove(Point),
-    /// The mouse button pressed down.
-    MouseDown(MouseButton),
-    /// The mouse button released.
-    MouseUp(MouseButton),
-    /// The mouse wheel rotated.
-    /// * `x`: Positive is right.
-    /// * `y`: Positive is up/forward.
-    MouseWheel(Vector),
+    /// The mouse moved over the canvas (or outside its bounds while captured).
+    MouseMove(MouseMoveEvent),
+    /// The mouse pointer entered the canvas bounds.
+    MouseEnter,
+    /// The mouse pointer left the canvas bounds.
+    MouseLeave,
+    /// A mouse button was pressed down.
+    MouseDown(MouseEvent),
+    /// A mouse button was released.
+    MouseUp(MouseEvent),
+    /// The mouse wheel or trackpad scrolled.
+    MouseWheel(MouseWheelEvent),
     /// A keyboard key was pressed down.
-    KeyDown(KeyCode),
+    KeyDown(KeyEvent),
     /// A keyboard key was released.
-    KeyUp(KeyCode),
+    KeyUp(KeyEvent),
     /// A Unicode character was produced directly by a key press. Text
     /// containing multiple characters produces one event per character.
     KeyChar(char),
+    /// The canvas gained keyboard focus.
+    FocusIn,
+    /// The canvas lost keyboard focus.
+    FocusOut,
+    /// A context menu was requested at the given canvas-local logical point.
+    ContextMenu(Point),
 }
 
 /// Messages of [`Canvas`].
@@ -106,6 +146,12 @@ pub enum CanvasMessage {
     SetTooltip(String),
     /// Set the rect.
     SetRect(Rect),
+    /// Set the hover cursor shape.
+    SetCursor(CursorShape),
+    /// Enable or disable pointer capture.
+    SetMouseCapture(bool),
+    /// Request keyboard focus.
+    Focus,
 }
 
 impl Component for Canvas {
@@ -122,38 +168,50 @@ impl Component for Canvas {
     async fn start(&mut self, sender: &ComponentSender<Self>) -> ! {
         let fut_move = async {
             loop {
-                let p = self.widget.wait_mouse_move().await;
-                sender.output(CanvasEvent::MouseMove(p));
+                let ev = self.widget.wait_mouse_move().await;
+                sender.output(CanvasEvent::MouseMove(ev));
+            }
+        };
+        let fut_enter = async {
+            loop {
+                self.widget.wait_mouse_enter().await;
+                sender.output(CanvasEvent::MouseEnter);
+            }
+        };
+        let fut_leave = async {
+            loop {
+                self.widget.wait_mouse_leave().await;
+                sender.output(CanvasEvent::MouseLeave);
             }
         };
         let fut_down = async {
             loop {
-                let b = self.widget.wait_mouse_down().await;
-                sender.output(CanvasEvent::MouseDown(b));
+                let ev = self.widget.wait_mouse_down().await;
+                sender.output(CanvasEvent::MouseDown(ev));
             }
         };
         let fut_up = async {
             loop {
-                let b = self.widget.wait_mouse_up().await;
-                sender.output(CanvasEvent::MouseUp(b));
+                let ev = self.widget.wait_mouse_up().await;
+                sender.output(CanvasEvent::MouseUp(ev));
             }
         };
         let fut_wheel = async {
             loop {
-                let w = self.widget.wait_mouse_wheel().await;
-                sender.output(CanvasEvent::MouseWheel(w));
+                let ev = self.widget.wait_mouse_wheel().await;
+                sender.output(CanvasEvent::MouseWheel(ev));
             }
         };
         let fut_key_down = async {
             loop {
-                let event = self.widget.wait_key_down().await;
-                sender.output(CanvasEvent::KeyDown(event));
+                let ev = self.widget.wait_key_down().await;
+                sender.output(CanvasEvent::KeyDown(ev));
             }
         };
         let fut_key_up = async {
             loop {
-                let event = self.widget.wait_key_up().await;
-                sender.output(CanvasEvent::KeyUp(event));
+                let ev = self.widget.wait_key_up().await;
+                sender.output(CanvasEvent::KeyUp(ev));
             }
         };
         let fut_key_char = async {
@@ -162,14 +220,37 @@ impl Component for Canvas {
                 sender.output(CanvasEvent::KeyChar(c));
             }
         };
+        let fut_focus_in = async {
+            loop {
+                self.widget.wait_focus_in().await;
+                sender.output(CanvasEvent::FocusIn);
+            }
+        };
+        let fut_focus_out = async {
+            loop {
+                self.widget.wait_focus_out().await;
+                sender.output(CanvasEvent::FocusOut);
+            }
+        };
+        let fut_context_menu = async {
+            loop {
+                let p = self.widget.wait_context_menu().await;
+                sender.output(CanvasEvent::ContextMenu(p));
+            }
+        };
         futures_util::join!(
             fut_move,
+            fut_enter,
+            fut_leave,
             fut_down,
             fut_up,
             fut_wheel,
             fut_key_down,
             fut_key_up,
-            fut_key_char
+            fut_key_char,
+            fut_focus_in,
+            fut_focus_out,
+            fut_context_menu
         )
         .0
     }
@@ -195,6 +276,18 @@ impl Component for Canvas {
             CanvasMessage::SetRect(rect) => {
                 self.set_rect(rect)?;
                 Ok(true)
+            }
+            CanvasMessage::SetCursor(cursor) => {
+                self.set_cursor(cursor)?;
+                Ok(false)
+            }
+            CanvasMessage::SetMouseCapture(capture) => {
+                self.set_mouse_capture(capture)?;
+                Ok(false)
+            }
+            CanvasMessage::Focus => {
+                self.focus()?;
+                Ok(false)
             }
         }
     }

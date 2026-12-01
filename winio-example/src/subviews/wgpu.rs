@@ -230,7 +230,10 @@ impl Component for WgpuPageInner {
             sender,
             self.window => {},
             self.canvas => {
-                WgpuCanvasEvent::KeyDown(KeyCode::Char('V')) => WgpuPageInnerMessage::ToggleVsync,
+                WgpuCanvasEvent::KeyDown(KeyEvent {
+                    code: KeyCode::Char('V'),
+                    ..
+                }) => WgpuPageInnerMessage::ToggleVsync,
             },
             self.timer => {
                 TimerEvent::Tick => WgpuPageInnerMessage::Tick,

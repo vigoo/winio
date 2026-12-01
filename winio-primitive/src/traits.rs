@@ -154,3 +154,12 @@ pub trait Fontable: Failable {
         self.set_font(font)
     }
 }
+
+/// Trait for a widget that can receive keyboard focus.
+pub trait Focusable: Failable {
+    /// Request keyboard focus for this widget.
+    fn focus(&mut self) -> Result<(), Self::Error>;
+
+    /// Whether this widget currently has keyboard focus.
+    fn is_focused(&self) -> Result<bool, Self::Error>;
+}

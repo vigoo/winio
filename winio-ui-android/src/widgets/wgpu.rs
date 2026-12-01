@@ -9,7 +9,9 @@ use wgpu::{
 };
 use winio_callback::SyncCallback;
 use winio_handle::AsContainer;
-use winio_primitive::{KeyCode, MouseButton, Point, Size, Vector};
+use winio_primitive::{
+    CursorShape, KeyEvent, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, Size,
+};
 use winio_wgpu::SurfaceCanvas;
 
 use crate::{
@@ -21,10 +23,10 @@ use crate::{
 pub struct WgpuCanvas {
     surface: SurfaceCanvas,
     inner: BaseWidget<SurfaceView<'static>>,
-    on_down: Arc<SyncCallback<MouseButton>>,
-    on_up: Arc<SyncCallback<MouseButton>>,
-    on_move: Arc<SyncCallback<Point>>,
-    on_scroll: Arc<SyncCallback<Vector>>,
+    on_down: Arc<SyncCallback<MouseEvent>>,
+    on_up: Arc<SyncCallback<MouseEvent>>,
+    on_move: Arc<SyncCallback<MouseMoveEvent>>,
+    on_scroll: Arc<SyncCallback<MouseWheelEvent>>,
     keyboard: Keyboard,
     #[allow(dead_code)]
     touch_proxy: DynamicProxy,
@@ -83,32 +85,71 @@ impl WgpuCanvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn focus(&mut self) -> Result<()> {
+        vm_exec(|env| {
+            self.inner.as_view().request_focus(env)?;
+            Ok(())
+        })
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        vm_exec(|env| Ok(self.inner.as_view().is_focused(env)?))
+    }
+
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.on_move.wait().await
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub async fn wait_mouse_enter(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.on_down.wait().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.on_up.wait().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.on_scroll.wait().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.keyboard.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.keyboard.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.keyboard.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.keyboard.wait_focus_in().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.keyboard.wait_focus_out().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        std::future::pending().await
     }
 
     fn native_window(&self) -> Option<NativeWindow> {

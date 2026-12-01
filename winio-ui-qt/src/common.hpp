@@ -70,3 +70,16 @@ inline std::size_t byte_array_len(const QByteArray &arr) noexcept {
 }
 
 inline void byte_array_drop(QByteArray &arr) noexcept { arr.~QByteArray(); }
+
+inline std::uint8_t pack_qt_modifiers(Qt::KeyboardModifiers mods) noexcept {
+    std::uint8_t bits = 0;
+    if (mods & Qt::ShiftModifier)
+        bits |= 0x01;
+    if (mods & Qt::ControlModifier)
+        bits |= 0x02;
+    if (mods & Qt::AltModifier)
+        bits |= 0x04;
+    if (mods & Qt::MetaModifier)
+        bits |= 0x08;
+    return bits;
+}

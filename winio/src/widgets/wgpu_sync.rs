@@ -13,7 +13,9 @@ use inherit_methods_macro::inherit_methods;
 use wgpu::{Adapter, Device, Instance, PresentMode, Queue, Texture, TextureFormat, TextureView};
 use winio_elm::{Component, ComponentSender};
 use winio_handle::BorrowedContainer;
-use winio_primitive::{Enable, Failable, Layoutable, Point, Size, ToolTip, Visible};
+use winio_primitive::{
+    CursorShape, Enable, Failable, Focusable, Layoutable, Point, Size, ToolTip, Visible,
+};
 
 use super::wgpu::{WgpuCanvasBase, WgpuCanvasEvent, WgpuCanvasFrame};
 use crate::sys::{Error, Result};
@@ -62,6 +64,29 @@ impl WgpuCanvasSync {
     /// [`acquire`](WgpuCanvasSyncProxy::acquire). Unsupported modes fall back
     /// to [`PresentMode::AutoVsync`].
     pub fn set_present_mode(&mut self, mode: PresentMode);
+
+    /// Set the cursor shape displayed when the pointer hovers over this canvas.
+    ///
+    /// ## Platform specific
+    /// * UIKit & Android: Touch platforms do not have a desktop pointer cursor
+    ///   (no-op).
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    /// Capture or release pointer events so mouse movement and button releases
+    /// continue to be delivered to this canvas even while the pointer moves
+    /// outside its bounds.
+    ///
+    /// ## Platform specific
+    /// * AppKit, GTK 4, UIKit & Android: Active drags are captured
+    ///   automatically by the platform toolkit.
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+}
+
+#[inherit_methods(from = "self.base")]
+impl Focusable for WgpuCanvasSync {
+    fn focus(&mut self) -> Result<()>;
+
+    fn is_focused(&self) -> Result<bool>;
 }
 
 impl Failable for WgpuCanvasSync {

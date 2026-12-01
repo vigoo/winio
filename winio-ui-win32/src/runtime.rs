@@ -73,6 +73,7 @@ pub(crate) enum WindowMessage {
         // handle: HWND,
         // message: u32,
         wparam: WPARAM,
+        #[allow(dead_code)]
         lparam: LPARAM,
     },
     Command(WindowMessageCommand),
@@ -87,6 +88,7 @@ impl WindowMessage {
         }
     }
 
+    #[allow(dead_code)]
     pub fn lparam(&self) -> LPARAM {
         match self {
             Self::General { lparam, .. } => *lparam,

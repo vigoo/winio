@@ -9,7 +9,7 @@ use cxx::{ExternType, UniquePtr, memory::UniquePtrTarget, type_id};
 pub use ffi::{QWidget, is_dark, qt_system_palette};
 use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsContainer, AsWidget, BorrowedContainer, BorrowedWidget};
-use winio_primitive::{Color, Measurement, Point, Size, SystemColors};
+use winio_primitive::{Color, CursorShape, Measurement, Point, Size, SystemColors};
 
 use crate::{Result, widgets::StaticCastTo};
 
@@ -122,6 +122,40 @@ where
     pub fn scale_factor(&self) -> Result<f64> {
         let s = self.as_ref_qwidget().devicePixelRatioF()?;
         Ok(if s.is_finite() && s > 0.0 { s } else { 1.0 })
+    }
+
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()> {
+        let shape = match cursor {
+            CursorShape::Default => 0,
+            CursorShape::Pointer => 1,
+            CursorShape::OpenHand => 2,
+            CursorShape::ClosedHand => 3,
+            CursorShape::Crosshair => 4,
+            CursorShape::Text => 5,
+            CursorShape::ResizeWE => 6,
+            CursorShape::ResizeNS => 7,
+            CursorShape::ResizeNWSE => 8,
+            CursorShape::ResizeNESW => 9,
+            CursorShape::Move => 10,
+            CursorShape::NotAllowed => 11,
+            _ => 0,
+        };
+        ffi::widget_set_cursor(self.pin_mut_qwidget(), shape)?;
+        Ok(())
+    }
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
+        ffi::widget_set_mouse_capture(self.pin_mut_qwidget(), capture)?;
+        Ok(())
+    }
+
+    pub fn focus(&mut self) -> Result<()> {
+        ffi::widget_set_focus(self.pin_mut_qwidget())?;
+        Ok(())
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        Ok(self.as_ref_qwidget().hasFocus()?)
     }
 }
 
@@ -302,10 +336,14 @@ mod ffi {
 
         unsafe fn new_widget(parent: *mut QWidget) -> Result<UniquePtr<QWidget>>;
         unsafe fn widget_weak(w: *mut QWidget) -> Result<QWidgetPointer>;
+        fn widget_set_cursor(w: Pin<&mut QWidget>, shape: i32) -> Result<()>;
+        fn widget_set_mouse_capture(w: Pin<&mut QWidget>, capture: bool) -> Result<()>;
+        fn widget_set_focus(w: Pin<&mut QWidget>) -> Result<()>;
 
         fn isNull(self: &QWidgetPointer) -> bool;
 
         fn parentWidget(self: &QWidget) -> Result<*mut QWidget>;
+        fn hasFocus(self: &QWidget) -> Result<bool>;
         fn x(self: &QWidget) -> Result<i32>;
         fn y(self: &QWidget) -> Result<i32>;
         fn width(self: &QWidget) -> Result<i32>;

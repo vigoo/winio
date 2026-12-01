@@ -39,3 +39,6 @@ template <> struct IsRelocatable<QWidgetPointer> : std::true_type {};
 static_assert(sizeof(QWidgetPointer) == 2 * sizeof(std::size_t));
 
 QWidgetPointer widget_weak(QWidget *w);
+void widget_set_cursor(QWidget &w, std::int32_t shape);
+void widget_set_mouse_capture(QWidget &w, bool capture);
+void widget_set_focus(QWidget &w);

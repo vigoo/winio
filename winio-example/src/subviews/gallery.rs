@@ -82,7 +82,7 @@ pub enum GalleryPageMessage {
     Append(OsString, DynamicImage),
     List(ObservableVecEvent<String>),
     Select,
-    Wheel(Vector),
+    Wheel(MouseWheelEvent),
     ClipClick,
 }
 
@@ -246,7 +246,10 @@ impl Component for GalleryPage {
                 Ok(true)
             }
             GalleryPageMessage::Wheel(w) => {
-                let delta = w.y;
+                let delta = match w.mode {
+                    WheelDeltaMode::Lines => w.delta.y * 40.0,
+                    WheelDeltaMode::Pixels => w.delta.y,
+                };
                 let pos = self.scrollbar.pos()?;
                 self.scrollbar
                     .set_pos((pos as f64 - delta).max(0.0) as usize)?;

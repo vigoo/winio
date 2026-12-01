@@ -1,6 +1,7 @@
 #include "widget.hpp"
 #include <QApplication>
 #include <QColor>
+#include <QCursor>
 #include <QPalette>
 
 static std::uint32_t pack_rgba(QColor const &c) noexcept {
@@ -44,3 +45,62 @@ std::unique_ptr<QWidget> new_widget(QWidget *parent) {
 }
 
 QPointer<QWidget> widget_weak(QWidget *w) { return QPointer(w); }
+
+void widget_set_cursor(QWidget &w, std::int32_t shape) {
+    Qt::CursorShape qt_shape = Qt::ArrowCursor;
+    switch (shape) {
+    case 0:
+        qt_shape = Qt::ArrowCursor;
+        break;
+    case 1:
+        qt_shape = Qt::PointingHandCursor;
+        break;
+    case 2:
+        qt_shape = Qt::OpenHandCursor;
+        break;
+    case 3:
+        qt_shape = Qt::ClosedHandCursor;
+        break;
+    case 4:
+        qt_shape = Qt::CrossCursor;
+        break;
+    case 5:
+        qt_shape = Qt::IBeamCursor;
+        break;
+    case 6:
+        qt_shape = Qt::SizeHorCursor;
+        break;
+    case 7:
+        qt_shape = Qt::SizeVerCursor;
+        break;
+    case 8:
+        qt_shape = Qt::SizeFDiagCursor;
+        break;
+    case 9:
+        qt_shape = Qt::SizeBDiagCursor;
+        break;
+    case 10:
+        qt_shape = Qt::SizeAllCursor;
+        break;
+    case 11:
+        qt_shape = Qt::ForbiddenCursor;
+        break;
+    default:
+        qt_shape = Qt::ArrowCursor;
+        break;
+    }
+    w.setCursor(QCursor(qt_shape));
+}
+
+void widget_set_mouse_capture(QWidget &w, bool capture) {
+    if (QGuiApplication::platformName() == QLatin1String("wayland")) {
+        return;
+    }
+    if (capture) {
+        w.grabMouse();
+    } else if (QWidget::mouseGrabber() == &w) {
+        w.releaseMouse();
+    }
+}
+
+void widget_set_focus(QWidget &w) { w.setFocus(); }

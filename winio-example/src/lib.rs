@@ -19,6 +19,7 @@ pub struct MainModel {
     tool_bar: Child<ExampleToolBar>,
     tabview: Child<TabView>,
     misc: Child<MiscPage>,
+    canvas_input: Child<CanvasInputPage>,
     fs: Child<FsPage>,
     net: Child<NetPage>,
     gallery: Child<GalleryPage>,
@@ -94,6 +95,7 @@ impl Component for MainModel {
             menu_bar: ExampleMenuBar = (&window),
             tool_bar: ExampleToolBar = (&window),
             misc: MiscPage = (&*tabview),
+            canvas_input: CanvasInputPage = (&*tabview),
             #[cfg(feature = "compio-compat")]
             fs: FsPage = (&*tabview),
             #[cfg(not(feature = "compio-compat"))]
@@ -162,6 +164,7 @@ impl Component for MainModel {
             tool_bar,
             tabview,
             misc,
+            canvas_input,
             fs,
             net,
             gallery,
@@ -192,6 +195,7 @@ impl Component for MainModel {
                 #[cfg(target_os = "macos")]
                 MiscPageEvent::ChooseVibrancy(v) => MainMessage::ChooseVibrancy(v),
             },
+            self.canvas_input => {},
             self.fs => {
                 #[cfg(feature = "compio-compat")]
                 FsPageEvent::ChooseFile => MainMessage::ChooseFile,
@@ -244,6 +248,7 @@ impl Component for MainModel {
     async fn update_children(&mut self) -> Result<bool> {
         let mut subviews: Vec<Pin<Box<dyn Future<Output = Result<bool>>>>> = vec![
             Box::pin(self.misc.update()),
+            Box::pin(self.canvas_input.update()),
             Box::pin(self.fs.update()),
             Box::pin(self.net.update()),
             Box::pin(self.gallery.update()),
@@ -308,13 +313,22 @@ impl Component for MainModel {
             MainMessage::Redraw => Ok(true),
             MainMessage::ThemeChanged => {
                 let misc = self.misc.emit(MiscPageMessage::Redraw).await?;
+                let canvas_input = self
+                    .canvas_input
+                    .emit(CanvasInputPageMessage::Redraw)
+                    .await?;
                 let tool_bar = self.tool_bar.emit(ExampleToolBarMessage::Redraw).await?;
-                Ok(misc || tool_bar)
+                Ok(misc || canvas_input || tool_bar)
             }
             MainMessage::ScaleFactorChanged(scale) => {
                 let title = format!("Widgets example ({scale:.2}x)");
                 self.window.set_text(title)?;
-                self.misc.emit(MiscPageMessage::Redraw).await
+                let misc = self.misc.emit(MiscPageMessage::Redraw).await?;
+                let canvas_input = self
+                    .canvas_input
+                    .emit(CanvasInputPageMessage::Redraw)
+                    .await?;
+                Ok(misc || canvas_input)
             }
             #[cfg(feature = "compio-compat")]
             MainMessage::ChooseFile => {
@@ -433,16 +447,17 @@ impl Component for MainModel {
         if let Some(index) = self.tabview.selection()? {
             match index {
                 0 => self.misc.render()?,
-                1 => self.fs.render()?,
-                2 => self.net.render()?,
-                3 => self.gallery.render()?,
-                4 => self.scroll.render()?,
-                5 => self.plotters.render()?,
-                6 => self.wgpu.render()?,
-                7 => self.media.render()?,
-                8 => self.webview.render()?,
-                9 => self.markdown.render()?,
-                10 => self.clipboard.render()?,
+                1 => self.canvas_input.render()?,
+                2 => self.fs.render()?,
+                3 => self.net.render()?,
+                4 => self.gallery.render()?,
+                5 => self.scroll.render()?,
+                6 => self.plotters.render()?,
+                7 => self.wgpu.render()?,
+                8 => self.media.render()?,
+                9 => self.webview.render()?,
+                10 => self.markdown.render()?,
+                11 => self.clipboard.render()?,
                 _ => {}
             }
         }

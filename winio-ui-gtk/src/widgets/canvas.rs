@@ -1,6 +1,6 @@
 use std::{
     borrow::Cow,
-    cell::RefCell,
+    cell::{Cell, RefCell},
     f64::consts::{FRAC_PI_2, PI},
     mem::size_of,
     rc::Rc,
@@ -8,7 +8,8 @@ use std::{
 
 use compio_log::error;
 use gtk4::{
-    EventControllerMotion, EventControllerScroll, EventControllerScrollFlags, GestureClick,
+    EventControllerFocus, EventControllerMotion, EventControllerScroll, EventControllerScrollFlags,
+    GestureClick,
     cairo::{
         Content, Context, Format, ImageSurface, LinearGradient, Matrix, RadialGradient,
         RecordingSurface,
@@ -29,12 +30,17 @@ use pangocairo::functions::show_layout;
 use winio_callback::Callback;
 use winio_handle::AsContainer;
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, Font, KeyCode, LinearGradientBrush, MouseButton, Point,
-    RadialGradientBrush, Rect, RectBox, RelativePoint, RelativeToLogical, Size, SolidColorBrush,
-    Transform, Vector, collect_strided,
+    BitmapRect, BitmapSize, BrushPen, CursorShape, Font, KeyEvent, LinearGradientBrush,
+    MouseButton, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, RadialGradientBrush, Rect,
+    RectBox, RelativePoint, RelativeToLogical, Size, SolidColorBrush, Transform, Vector,
+    WheelDeltaMode, collect_strided,
 };
 
-use crate::{Error, GlobalRuntime, Image, Result, platform::Keyboard, widgets::Widget};
+use crate::{
+    Error, GlobalRuntime, Image, Result,
+    platform::{Keyboard, modifiers_from_gdk},
+    widgets::Widget,
+};
 
 /// Shared implementation of the canvases.
 ///
@@ -43,10 +49,15 @@ use crate::{Error, GlobalRuntime, Image, Result, platform::Keyboard, widgets::Wi
 /// duplicate any of it.
 #[derive(Debug)]
 pub(crate) struct CanvasImpl {
-    on_move: Rc<Callback<Point>>,
-    on_pressed: Rc<Callback<MouseButton>>,
-    on_released: Rc<Callback<MouseButton>>,
-    on_scroll: Rc<Callback<Vector>>,
+    on_move: Rc<Callback<MouseMoveEvent>>,
+    on_enter: Rc<Callback<()>>,
+    on_leave: Rc<Callback<()>>,
+    on_pressed: Rc<Callback<MouseEvent>>,
+    on_released: Rc<Callback<MouseEvent>>,
+    on_scroll: Rc<Callback<MouseWheelEvent>>,
+    on_focus_in: Rc<Callback<()>>,
+    on_focus_out: Rc<Callback<()>>,
+    on_context_menu: Rc<Callback<Point>>,
     keyboard: Keyboard,
     area: gtk4::DrawingArea,
     handle: Widget,
@@ -68,15 +79,39 @@ impl CanvasImpl {
         let keyboard = Keyboard::new(&area);
 
         let on_move = Rc::new(Callback::new());
+        let on_enter = Rc::new(Callback::new());
+        let on_leave = Rc::new(Callback::new());
         let on_pressed = Rc::new(Callback::new());
         let on_released = Rc::new(Callback::new());
         let on_scroll = Rc::new(Callback::new());
+        let on_focus_in = Rc::new(Callback::new());
+        let on_focus_out = Rc::new(Callback::new());
+        let on_context_menu = Rc::new(Callback::new());
+        let last_pos = Rc::new(Cell::new(Point::zero()));
 
         let controller = EventControllerMotion::new();
+        controller.connect_enter({
+            let on_enter = on_enter.clone();
+            let last_pos = last_pos.clone();
+            move |_, x, y| {
+                last_pos.set(Point::new(x, y));
+                on_enter.signal::<GlobalRuntime>(());
+            }
+        });
+        controller.connect_leave({
+            let on_leave = on_leave.clone();
+            move |_| {
+                on_leave.signal::<GlobalRuntime>(());
+            }
+        });
         controller.connect_motion({
             let on_move = on_move.clone();
-            move |_, x, y| {
-                on_move.signal::<GlobalRuntime>(Point::new(x, y));
+            let last_pos = last_pos.clone();
+            move |controller, x, y| {
+                let pos = Point::new(x, y);
+                last_pos.set(pos);
+                let mods = modifiers_from_gdk(controller.current_event_state());
+                on_move.signal::<GlobalRuntime>(MouseMoveEvent::new(pos, mods));
             }
         });
         area.add_controller(controller);
@@ -91,20 +126,41 @@ impl CanvasImpl {
         }
 
         let controller = GestureClick::new();
+        controller.set_button(0);
         controller.connect_pressed({
             let on_pressed = on_pressed.clone();
-            move |controller, _, _, _| {
+            let on_context_menu = on_context_menu.clone();
+            let last_pos = last_pos.clone();
+            move |controller, n_press, x, y| {
                 if let Some(widget) = controller.widget() {
                     widget.grab_focus();
                 }
-                on_pressed.signal::<GlobalRuntime>(gtk_current_button(controller.current_button()));
+                let pos = Point::new(x, y);
+                last_pos.set(pos);
+                let button = gtk_current_button(controller.current_button());
+                let mods = modifiers_from_gdk(controller.current_event_state());
+                let click_count = n_press.clamp(1, u8::MAX as i32) as u8;
+                on_pressed.signal::<GlobalRuntime>(MouseEvent::new(pos, button, mods, click_count));
+                if button == MouseButton::Right {
+                    on_context_menu.signal::<GlobalRuntime>(pos);
+                }
             }
         });
         controller.connect_released({
             let on_released = on_released.clone();
-            move |controller, _, _, _| {
-                on_released
-                    .signal::<GlobalRuntime>(gtk_current_button(controller.current_button()));
+            let last_pos = last_pos.clone();
+            move |controller, n_press, x, y| {
+                let pos = Point::new(x, y);
+                last_pos.set(pos);
+                let button = gtk_current_button(controller.current_button());
+                let mods = modifiers_from_gdk(controller.current_event_state());
+                let click_count = n_press.clamp(1, u8::MAX as i32) as u8;
+                on_released.signal::<GlobalRuntime>(MouseEvent::new(
+                    pos,
+                    button,
+                    mods,
+                    click_count,
+                ));
             }
         });
         area.add_controller(controller);
@@ -112,22 +168,51 @@ impl CanvasImpl {
         let controller = EventControllerScroll::new(EventControllerScrollFlags::BOTH_AXES);
         controller.connect_scroll({
             let on_scroll = on_scroll.clone();
+            let last_pos = last_pos.clone();
             move |controller, dx, dy| {
-                let scale = match controller.unit() {
-                    ScrollUnit::Wheel => 120.0,
-                    _ => 1.0,
+                let (mode, delta) = match controller.unit() {
+                    ScrollUnit::Surface => (WheelDeltaMode::Pixels, Vector::new(dx, -dy)),
+                    _ => (WheelDeltaMode::Lines, Vector::new(dx * 3.0, -dy * 3.0)),
                 };
-                on_scroll.signal::<GlobalRuntime>(Vector::new(dx, -dy) * scale);
+                let mods = modifiers_from_gdk(controller.current_event_state());
+                on_scroll.signal::<GlobalRuntime>(MouseWheelEvent::new(
+                    delta,
+                    mode,
+                    last_pos.get(),
+                    mods,
+                ));
                 Propagation::Stop
+            }
+        });
+        area.add_controller(controller);
+
+        let controller = EventControllerFocus::new();
+        controller.connect_enter({
+            let on_focus_in = on_focus_in.clone();
+            move |_| {
+                on_focus_in.signal::<GlobalRuntime>(());
+            }
+        });
+        controller.connect_leave({
+            let on_focus_out = on_focus_out.clone();
+            let pressed_keys = keyboard.pressed_keys();
+            move |_| {
+                pressed_keys.borrow_mut().clear();
+                on_focus_out.signal::<GlobalRuntime>(());
             }
         });
         area.add_controller(controller);
 
         Ok(Self {
             on_move,
+            on_enter,
+            on_leave,
             on_pressed,
             on_released,
             on_scroll,
+            on_focus_in,
+            on_focus_out,
+            on_context_menu,
             keyboard,
             area,
             handle,
@@ -170,32 +255,85 @@ impl CanvasImpl {
         Ok(scale)
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()> {
+        let name = match cursor {
+            CursorShape::Default => "default",
+            CursorShape::Pointer => "pointer",
+            CursorShape::OpenHand => "grab",
+            CursorShape::ClosedHand => "grabbing",
+            CursorShape::Crosshair => "crosshair",
+            CursorShape::Text => "text",
+            CursorShape::ResizeWE => "ew-resize",
+            CursorShape::ResizeNS => "ns-resize",
+            CursorShape::ResizeNWSE => "nwse-resize",
+            CursorShape::ResizeNESW => "nesw-resize",
+            CursorShape::Move => "move",
+            CursorShape::NotAllowed => "not-allowed",
+            _ => "default",
+        };
+        self.area.set_cursor_from_name(Some(name));
+        Ok(())
+    }
+
+    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn focus(&mut self) -> Result<()> {
+        self.area.grab_focus();
+        Ok(())
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        Ok(self.area.has_focus())
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.on_pressed.wait().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.on_released.wait().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.on_move.wait().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.on_enter.wait().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.on_leave.wait().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.on_scroll.wait().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.keyboard.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.keyboard.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.keyboard.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.on_focus_in.wait().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.on_focus_out.wait().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.on_context_menu.wait().await
     }
 }
 
@@ -255,6 +393,14 @@ impl Canvas {
 
     pub fn scale_factor(&self) -> Result<f64>;
 
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+
+    pub fn focus(&mut self) -> Result<()>;
+
+    pub fn is_focused(&self) -> Result<bool>;
+
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         let surface = RecordingSurface::create(Content::ColorAlpha, None)?;
         let ctx = Context::new(&surface)?;
@@ -267,32 +413,52 @@ impl Canvas {
         })
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.handle.wait_mouse_down().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.handle.wait_mouse_up().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.handle.wait_mouse_move().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.handle.wait_mouse_enter().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.handle.wait_mouse_leave().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.handle.wait_mouse_wheel().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.handle.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.handle.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.handle.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.handle.wait_focus_in().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.handle.wait_focus_out().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.handle.wait_context_menu().await
     }
 }
 

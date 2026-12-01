@@ -1,18 +1,60 @@
 use std::rc::Rc;
 
 use send_wrapper::SendWrapper;
+use windows::System::VirtualKeyModifiers;
 use windows_core::Interface;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use winio_callback::Callback;
-use winio_primitive::KeyCode;
+use winio_primitive::{KeyCode, KeyEvent, Modifiers};
 use winio_ui_windows_common::{KeyCharCallback, key_code};
 use winui3::Microsoft::UI::Xaml::{FocusState, UIElement};
 
 use crate::{GlobalRuntime, Result};
 
+#[inline]
+pub(crate) fn current_modifiers() -> Modifiers {
+    unsafe {
+        let mut mods = Modifiers::empty();
+        if (GetKeyState(VK_SHIFT as i32) as u16 & 0x8000) != 0 {
+            mods |= Modifiers::SHIFT;
+        }
+        if (GetKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0 {
+            mods |= Modifiers::CONTROL;
+        }
+        if (GetKeyState(VK_MENU as i32) as u16 & 0x8000) != 0 {
+            mods |= Modifiers::ALT;
+        }
+        if ((GetKeyState(VK_LWIN as i32) | GetKeyState(VK_RWIN as i32)) as u16 & 0x8000) != 0 {
+            mods |= Modifiers::META;
+        }
+        mods
+    }
+}
+
+#[inline]
+pub(crate) fn modifiers_from_winrt(m: VirtualKeyModifiers) -> Modifiers {
+    let mut mods = Modifiers::empty();
+    if m.contains(VirtualKeyModifiers::Shift) {
+        mods |= Modifiers::SHIFT;
+    }
+    if m.contains(VirtualKeyModifiers::Control) {
+        mods |= Modifiers::CONTROL;
+    }
+    if m.contains(VirtualKeyModifiers::Menu) {
+        mods |= Modifiers::ALT;
+    }
+    if m.contains(VirtualKeyModifiers::Windows) {
+        mods |= Modifiers::META;
+    }
+    mods
+}
+
 #[derive(Debug)]
 pub(crate) struct Keyboard {
-    key_down: SendWrapper<Rc<Callback<KeyCode>>>,
-    key_up: SendWrapper<Rc<Callback<KeyCode>>>,
+    key_down: SendWrapper<Rc<Callback<KeyEvent>>>,
+    key_up: SendWrapper<Rc<Callback<KeyEvent>>>,
     key_char: SendWrapper<Rc<KeyCharCallback>>,
 }
 
@@ -40,7 +82,12 @@ impl Keyboard {
                 move |_, args| {
                     let args = args.ok()?;
                     let code = u16::try_from(args.Key()?.0).map_or(KeyCode::Unidentified, key_code);
-                    key_down.signal::<GlobalRuntime>(code);
+                    let is_repeat = args.KeyStatus().map(|s| s.WasKeyDown).unwrap_or(false);
+                    key_down.signal::<GlobalRuntime>(KeyEvent::new(
+                        code,
+                        current_modifiers(),
+                        is_repeat,
+                    ));
                     if code == KeyCode::Tab {
                         args.SetHandled(true)?;
                         key_char.signal_utf16(b'\t' as u16, 1);
@@ -55,7 +102,7 @@ impl Keyboard {
                 move |_, args| {
                     let args = args.ok()?;
                     let code = u16::try_from(args.Key()?.0).map_or(KeyCode::Unidentified, key_code);
-                    key_up.signal::<GlobalRuntime>(code);
+                    key_up.signal::<GlobalRuntime>(KeyEvent::new(code, current_modifiers(), false));
                     Ok(())
                 }
             })?
@@ -81,11 +128,11 @@ impl Keyboard {
         })
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.key_down.wait().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.key_up.wait().await
     }
 

@@ -1,4 +1,8 @@
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashSet, VecDeque},
+    rc::Rc,
+};
 
 use gtk4::{
     EventControllerKey,
@@ -7,9 +11,27 @@ use gtk4::{
     prelude::*,
 };
 use winio_callback::Callback;
-use winio_primitive::KeyCode;
+use winio_primitive::{KeyCode, KeyEvent, Modifiers};
 
 use crate::GlobalRuntime;
+
+#[inline]
+pub(crate) fn modifiers_from_gdk(modifiers: ModifierType) -> Modifiers {
+    let mut mods = Modifiers::empty();
+    if modifiers.contains(ModifierType::SHIFT_MASK) {
+        mods |= Modifiers::SHIFT;
+    }
+    if modifiers.contains(ModifierType::CONTROL_MASK) {
+        mods |= Modifiers::CONTROL;
+    }
+    if modifiers.contains(ModifierType::ALT_MASK) {
+        mods |= Modifiers::ALT;
+    }
+    if modifiers.intersects(ModifierType::SUPER_MASK | ModifierType::META_MASK) {
+        mods |= Modifiers::META;
+    }
+    mods
+}
 
 pub(crate) fn key_code(key: Key) -> KeyCode {
     match key {
@@ -72,9 +94,10 @@ fn key_char(key: Key, modifiers: ModifierType) -> Option<char> {
 
 #[derive(Debug)]
 pub(crate) struct Keyboard {
-    on_key_down: Rc<Callback<KeyCode>>,
-    on_key_up: Rc<Callback<KeyCode>>,
+    on_key_down: Rc<Callback<KeyEvent>>,
+    on_key_up: Rc<Callback<KeyEvent>>,
     on_key_char: Rc<KeyCharCallback>,
+    pressed_keys: Rc<RefCell<HashSet<u32>>>,
 }
 
 impl Keyboard {
@@ -82,13 +105,20 @@ impl Keyboard {
         let on_key_down = Rc::new(Callback::new());
         let on_key_up = Rc::new(Callback::new());
         let on_key_char = Rc::new(KeyCharCallback::default());
+        let pressed_keys: Rc<RefCell<HashSet<u32>>> = Rc::new(RefCell::new(HashSet::new()));
 
         let controller = EventControllerKey::new();
         controller.connect_key_pressed({
             let on_key_down = on_key_down.clone();
             let on_key_char = on_key_char.clone();
-            move |_, key, _, modifiers| {
-                on_key_down.signal::<GlobalRuntime>(key_code(key));
+            let pressed_keys = pressed_keys.clone();
+            move |_, key, keycode, modifiers| {
+                let is_repeat = !pressed_keys.borrow_mut().insert(keycode);
+                on_key_down.signal::<GlobalRuntime>(KeyEvent::new(
+                    key_code(key),
+                    modifiers_from_gdk(modifiers),
+                    is_repeat,
+                ));
                 if let Some(c) = key_char(key, modifiers) {
                     on_key_char.signal_char(c);
                 }
@@ -97,8 +127,14 @@ impl Keyboard {
         });
         controller.connect_key_released({
             let on_key_up = on_key_up.clone();
-            move |_, key, _, _| {
-                on_key_up.signal::<GlobalRuntime>(key_code(key));
+            let pressed_keys = pressed_keys.clone();
+            move |_, key, keycode, modifiers| {
+                pressed_keys.borrow_mut().remove(&keycode);
+                on_key_up.signal::<GlobalRuntime>(KeyEvent::new(
+                    key_code(key),
+                    modifiers_from_gdk(modifiers),
+                    false,
+                ));
             }
         });
         widget.add_controller(controller);
@@ -108,14 +144,19 @@ impl Keyboard {
             on_key_down,
             on_key_up,
             on_key_char,
+            pressed_keys,
         }
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub fn pressed_keys(&self) -> Rc<RefCell<HashSet<u32>>> {
+        self.pressed_keys.clone()
+    }
+
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.on_key_down.wait().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.on_key_up.wait().await
     }
 
@@ -145,5 +186,27 @@ impl KeyCharCallback {
             }
             self.ready.wait().await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modifiers_from_gdk_maps_all_flags() {
+        assert_eq!(
+            modifiers_from_gdk(ModifierType::empty()),
+            Modifiers::empty()
+        );
+        assert_eq!(
+            modifiers_from_gdk(ModifierType::SHIFT_MASK | ModifierType::ALT_MASK),
+            Modifiers::SHIFT | Modifiers::ALT
+        );
+        assert_eq!(
+            modifiers_from_gdk(ModifierType::CONTROL_MASK | ModifierType::SUPER_MASK),
+            Modifiers::CONTROL | Modifiers::META
+        );
+        assert_eq!(modifiers_from_gdk(ModifierType::META_MASK), Modifiers::META);
     }
 }

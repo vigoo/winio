@@ -12,9 +12,10 @@ use jni_min_helper::{DynamicProxy, JBoolean};
 use winio_callback::SyncCallback;
 use winio_handle::{AsContainer, impl_as_widget};
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, Font, GradientStop, KeyCode, LinearGradientBrush,
-    MouseButton, Point, RadialGradientBrush, Rect, RelativePoint, RelativeToLogical, Size,
-    SolidColorBrush, Transform, Vector,
+    BitmapRect, BitmapSize, BrushPen, CursorShape, Font, GradientStop, KeyEvent,
+    LinearGradientBrush, MouseButton, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point,
+    RadialGradientBrush, Rect, RelativePoint, RelativeToLogical, Size, SolidColorBrush, Transform,
+    Vector, WheelDeltaMode,
 };
 
 use crate::{
@@ -30,7 +31,7 @@ use crate::{
         view::{MotionEvent, View as AView, ViewOnTouchListener, motion_event},
         widget::ImageView,
     },
-    platform::Keyboard,
+    platform::{Keyboard, modifiers_from_android},
     runtime::AndroidRuntime,
     vm_exec,
 };
@@ -837,10 +838,10 @@ impl DrawingPathBuilder {
 #[derive(Debug)]
 pub struct Canvas {
     inner: BaseWidget<ImageView<'static>>,
-    on_down: Arc<SyncCallback<MouseButton>>,
-    on_up: Arc<SyncCallback<MouseButton>>,
-    on_move: Arc<SyncCallback<Point>>,
-    on_scroll: Arc<SyncCallback<Vector>>,
+    on_down: Arc<SyncCallback<MouseEvent>>,
+    on_up: Arc<SyncCallback<MouseEvent>>,
+    on_move: Arc<SyncCallback<MouseMoveEvent>>,
+    on_scroll: Arc<SyncCallback<MouseWheelEvent>>,
     keyboard: Keyboard,
     #[allow(dead_code)]
     touch_proxy: DynamicProxy,
@@ -850,10 +851,10 @@ pub struct Canvas {
 pub(crate) fn view_touch_proxy(
     env: &mut Env,
     view: &AView,
-    on_down: Arc<SyncCallback<MouseButton>>,
-    on_up: Arc<SyncCallback<MouseButton>>,
-    on_move: Arc<SyncCallback<Point>>,
-    on_scroll: Arc<SyncCallback<Vector>>,
+    on_down: Arc<SyncCallback<MouseEvent>>,
+    on_up: Arc<SyncCallback<MouseEvent>>,
+    on_move: Arc<SyncCallback<MouseMoveEvent>>,
+    on_scroll: Arc<SyncCallback<MouseWheelEvent>>,
 ) -> Result<DynamicProxy> {
     let touch_proxy = DynamicProxy::build(
         env,
@@ -877,29 +878,35 @@ pub(crate) fn view_touch_proxy(
             let event = args.get_element(env, 1)?;
             let event = unsafe { MotionEvent::from_raw(env, event.into_raw()) };
             let action = event.get_action(env)?;
+            let x = event.get_x(env)?;
+            let y = event.get_y(env)?;
+            let pos = Point::new(x as f64, y as f64);
+            let mods = modifiers_from_android(event.get_meta_state(env)?);
             match action & 0xFF {
                 ACTION_DOWN => {
                     let view = args.get_element(env, 0)?;
                     let view = unsafe { AView::from_raw(env, view.into_raw()) };
                     view.request_focus(env)?;
                     let btn = event.get_action_button(env)?;
-                    on_down.signal::<AndroidRuntime>(button(btn));
+                    on_down.signal::<AndroidRuntime>(MouseEvent::new(pos, button(btn), mods, 1));
                 }
                 ACTION_UP => {
                     let btn = event.get_action_button(env)?;
-                    on_up.signal::<AndroidRuntime>(button(btn));
+                    on_up.signal::<AndroidRuntime>(MouseEvent::new(pos, button(btn), mods, 1));
                 }
                 ACTION_MOVE | ACTION_HOVER_MOVE => {
-                    let x = event.get_x(env)?;
-                    let y = event.get_y(env)?;
-                    let point = Point::new(x as f64, y as f64);
-                    on_move.signal::<AndroidRuntime>(point);
+                    on_move.signal::<AndroidRuntime>(MouseMoveEvent::new(pos, mods));
                 }
                 ACTION_SCROLL => {
                     let h = event.get_axis_value(env, AXIS_HSCROLL)?;
                     let v = event.get_axis_value(env, AXIS_VSCROLL)?;
                     let vector = Vector::new(h as f64, v as f64);
-                    on_scroll.signal::<AndroidRuntime>(vector);
+                    on_scroll.signal::<AndroidRuntime>(MouseWheelEvent::new(
+                        vector,
+                        WheelDeltaMode::Lines,
+                        pos,
+                        mods,
+                    ));
                 }
                 _ => {}
             }
@@ -978,6 +985,25 @@ impl Canvas {
         Ok(if d.is_finite() && d > 0.0 { d } else { 1.0 })
     }
 
+    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn focus(&mut self) -> Result<()> {
+        vm_exec(|env| {
+            self.inner.as_view().request_focus(env)?;
+            Ok(())
+        })
+    }
+
+    pub fn is_focused(&self) -> Result<bool> {
+        vm_exec(|env| Ok(self.inner.as_view().is_focused(env)?))
+    }
+
     pub fn context(&self) -> Result<DrawingContext<'_>> {
         vm_exec(|env| {
             let picture = Picture::new(env)?;
@@ -992,32 +1018,52 @@ impl Canvas {
         })
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.on_move.wait().await
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub async fn wait_mouse_enter(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.on_down.wait().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.on_up.wait().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.on_scroll.wait().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.keyboard.wait_key_down().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.keyboard.wait_key_up().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.keyboard.wait_key_char().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.keyboard.wait_focus_in().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.keyboard.wait_focus_out().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        std::future::pending().await
     }
 }
 

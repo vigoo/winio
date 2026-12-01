@@ -10,6 +10,7 @@ jni::bind_java_type! {
         fn get_action() -> jint,
         fn get_key_code() -> jint,
         fn get_meta_state() -> jint,
+        fn get_repeat_count() -> jint,
         fn get_unicode_char(meta_state: jint) -> jint,
     },
 }
@@ -19,6 +20,7 @@ jni::bind_java_type! {
     methods {
         fn get_action() -> jint,
         fn get_action_button() -> jint,
+        fn get_meta_state() -> jint,
         fn get_x() -> jfloat,
         fn get_y() -> jfloat,
         fn get_axis_value(axis: jint) -> jfloat,
@@ -58,6 +60,7 @@ jni::bind_java_type! {
         ViewOnLayoutChangeListener => "android.view.View$OnLayoutChangeListener",
         ViewOnTouchListener => "android.view.View$OnTouchListener",
         ViewOnKeyListener => "android.view.View$OnKeyListener",
+        ViewOnFocusChangeListener => "android.view.View$OnFocusChangeListener",
         ViewOnDragListener => "android.view.View$OnDragListener",
         WindowInsets => android.view.WindowInsets,
     },
@@ -88,9 +91,11 @@ jni::bind_java_type! {
         fn add_on_layout_change_listener(listener: &ViewOnLayoutChangeListener),
         fn set_on_touch_listener(listener: &ViewOnTouchListener),
         fn set_on_key_listener(listener: &ViewOnKeyListener),
+        fn set_on_focus_change_listener(listener: &ViewOnFocusChangeListener),
         fn set_on_drag_listener(listener: &ViewOnDragListener),
         fn set_focusable_in_touch_mode(focusable: jboolean),
         fn request_focus() -> jboolean,
+        fn is_focused() -> jboolean,
         fn get_root_window_insets() -> WindowInsets,
     }
 }
@@ -143,6 +148,12 @@ jni::bind_java_type! {
 }
 
 impl_listener!(ViewOnKeyListener);
+
+jni::bind_java_type! {
+    pub ViewOnFocusChangeListener => "android.view.View$OnFocusChangeListener",
+}
+
+impl_listener!(ViewOnFocusChangeListener);
 
 jni::bind_java_type! {
     pub ViewOnClickListener => "android.view.View$OnClickListener",

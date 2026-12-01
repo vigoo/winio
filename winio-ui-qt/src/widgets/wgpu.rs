@@ -5,7 +5,10 @@ use inherit_methods_macro::inherit_methods;
 use wgpu::{Texture, TextureFormat, TextureView};
 use winio_callback::Callback;
 use winio_handle::AsContainer;
-use winio_primitive::{KeyCode, MouseButton, Point, Size, Vector};
+use winio_primitive::{
+    CursorShape, KeyEvent, Modifiers, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, Size,
+    Vector, WheelDeltaMode,
+};
 use winio_wgpu::{DmabufImage, FrameSink, FrameView, MemoryCanvas};
 
 use crate::{
@@ -16,13 +19,18 @@ use crate::{
 
 #[derive(Debug)]
 pub struct WgpuCanvas {
-    on_move: Box<Callback<Point>>,
-    on_press: Box<Callback<MouseButton>>,
-    on_release: Box<Callback<MouseButton>>,
-    on_wheel: Box<Callback<Vector>>,
-    on_key_down: Box<Callback<KeyCode>>,
-    on_key_up: Box<Callback<KeyCode>>,
+    on_move: Box<Callback<MouseMoveEvent>>,
+    on_enter: Box<Callback<()>>,
+    on_leave: Box<Callback<()>>,
+    on_press: Box<Callback<MouseEvent>>,
+    on_release: Box<Callback<MouseEvent>>,
+    on_wheel: Box<Callback<MouseWheelEvent>>,
+    on_key_down: Box<Callback<KeyEvent>>,
+    on_key_up: Box<Callback<KeyEvent>>,
     on_key_char: Box<KeyCharCallback>,
+    on_focus_in: Box<Callback<()>>,
+    on_focus_out: Box<Callback<()>>,
+    on_context_menu: Box<Callback<Point>>,
     target: Target,
     dmabuf: bool,
     widget: Widget<ffi::QWidget>,
@@ -44,17 +52,32 @@ impl WgpuCanvas {
         let mut widget = unsafe { ffi::new_wgpu_canvas(parent.as_container().as_qt()) }?;
         widget.pin_mut().setVisible(true)?;
         let on_move = Box::new(Callback::new());
+        let on_enter = Box::new(Callback::new());
+        let on_leave = Box::new(Callback::new());
         let on_press = Box::new(Callback::new());
         let on_release = Box::new(Callback::new());
         let on_wheel = Box::new(Callback::new());
         let on_key_down = Box::new(Callback::new());
         let on_key_up = Box::new(Callback::new());
         let on_key_char = Box::<KeyCharCallback>::default();
+        let on_focus_in = Box::new(Callback::new());
+        let on_focus_out = Box::new(Callback::new());
+        let on_context_menu = Box::new(Callback::new());
         unsafe {
             ffi::wgpu_canvas_register_move_event(
                 widget.pin_mut(),
                 Self::on_move,
                 on_move.as_ref() as *const _ as _,
+            )?;
+            ffi::wgpu_canvas_register_enter_event(
+                widget.pin_mut(),
+                Self::on_enter,
+                on_enter.as_ref() as *const _ as _,
+            )?;
+            ffi::wgpu_canvas_register_leave_event(
+                widget.pin_mut(),
+                Self::on_leave,
+                on_leave.as_ref() as *const _ as _,
             )?;
             ffi::wgpu_canvas_register_press_event(
                 widget.pin_mut(),
@@ -86,15 +109,35 @@ impl WgpuCanvas {
                 Self::on_key_char,
                 on_key_char.as_ref() as *const _ as _,
             )?;
+            ffi::wgpu_canvas_register_focus_in_event(
+                widget.pin_mut(),
+                Self::on_focus_in,
+                on_focus_in.as_ref() as *const _ as _,
+            )?;
+            ffi::wgpu_canvas_register_focus_out_event(
+                widget.pin_mut(),
+                Self::on_focus_out,
+                on_focus_out.as_ref() as *const _ as _,
+            )?;
+            ffi::wgpu_canvas_register_context_menu_event(
+                widget.pin_mut(),
+                Self::on_context_menu,
+                on_context_menu.as_ref() as *const _ as _,
+            )?;
         }
         Ok(Self {
             on_move,
+            on_enter,
+            on_leave,
             on_press,
             on_release,
             on_wheel,
             on_key_down,
             on_key_up,
             on_key_char,
+            on_focus_in,
+            on_focus_out,
+            on_context_menu,
             target: Target::Memory(MemoryCanvas::new()),
             dmabuf,
             widget: Widget::new(widget)?,
@@ -120,6 +163,14 @@ impl WgpuCanvas {
     pub fn tooltip(&self) -> Result<String>;
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()>;
+
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()>;
+
+    pub fn focus(&mut self) -> Result<()>;
+
+    pub fn is_focused(&self) -> Result<bool>;
 
     pub fn acquire(
         &mut self,
@@ -204,45 +255,90 @@ impl WgpuCanvas {
         Ok(())
     }
 
-    fn on_move(c: *const u8, x: i32, y: i32) {
-        let c = c as *const Callback<Point>;
+    fn on_move(c: *const u8, x: f64, y: f64, mods: u8) {
+        let c = c as *const Callback<MouseMoveEvent>;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(Point::new(x as _, y as _));
+            c.signal::<GlobalRuntime>(MouseMoveEvent::new(
+                Point::new(x, y),
+                Modifiers::from_bits_truncate(mods),
+            ));
         }
     }
 
-    fn on_press(c: *const u8, m: QtMouseButton) {
-        let c = c as *const Callback<MouseButton>;
+    fn on_enter(c: *const u8) {
+        let c = c as *const Callback<()>;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(m.into());
+            c.signal::<GlobalRuntime>(());
         }
     }
 
-    fn on_release(c: *const u8, m: QtMouseButton) {
-        let c = c as *const Callback<MouseButton>;
+    fn on_leave(c: *const u8) {
+        let c = c as *const Callback<()>;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(m.into());
+            c.signal::<GlobalRuntime>(());
         }
     }
 
-    fn on_wheel(c: *const u8, x: i32, y: i32) {
-        let c = c as *const Callback<Vector>;
+    fn on_press(c: *const u8, m: QtMouseButton, x: f64, y: f64, mods: u8, click_count: u8) {
+        let c = c as *const Callback<MouseEvent>;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(Vector::new(x as _, y as _));
+            c.signal::<GlobalRuntime>(MouseEvent::new(
+                Point::new(x, y),
+                m.into(),
+                Modifiers::from_bits_truncate(mods),
+                click_count,
+            ));
         }
     }
 
-    fn on_key_down(c: *const u8, key: i32) {
-        let c = c as *const Callback<KeyCode>;
+    fn on_release(c: *const u8, m: QtMouseButton, x: f64, y: f64, mods: u8, click_count: u8) {
+        let c = c as *const Callback<MouseEvent>;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(key_code(key));
+            c.signal::<GlobalRuntime>(MouseEvent::new(
+                Point::new(x, y),
+                m.into(),
+                Modifiers::from_bits_truncate(mods),
+                click_count,
+            ));
         }
     }
 
-    fn on_key_up(c: *const u8, key: i32) {
-        let c = c as *const Callback<KeyCode>;
+    fn on_wheel(c: *const u8, dx: f64, dy: f64, is_pixels: bool, x: f64, y: f64, mods: u8) {
+        let c = c as *const Callback<MouseWheelEvent>;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(key_code(key));
+            let mode = if is_pixels {
+                WheelDeltaMode::Pixels
+            } else {
+                WheelDeltaMode::Lines
+            };
+            c.signal::<GlobalRuntime>(MouseWheelEvent::new(
+                Vector::new(dx, dy),
+                mode,
+                Point::new(x, y),
+                Modifiers::from_bits_truncate(mods),
+            ));
+        }
+    }
+
+    fn on_key_down(c: *const u8, key: i32, mods: u8, is_repeat: bool) {
+        let c = c as *const Callback<KeyEvent>;
+        if let Some(c) = unsafe { c.as_ref() } {
+            c.signal::<GlobalRuntime>(KeyEvent::new(
+                key_code(key),
+                Modifiers::from_bits_truncate(mods),
+                is_repeat,
+            ));
+        }
+    }
+
+    fn on_key_up(c: *const u8, key: i32, mods: u8) {
+        let c = c as *const Callback<KeyEvent>;
+        if let Some(c) = unsafe { c.as_ref() } {
+            c.signal::<GlobalRuntime>(KeyEvent::new(
+                key_code(key),
+                Modifiers::from_bits_truncate(mods),
+                false,
+            ));
         }
     }
 
@@ -253,32 +349,73 @@ impl WgpuCanvas {
         }
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    fn on_focus_in(c: *const u8) {
+        let c = c as *const Callback<()>;
+        if let Some(c) = unsafe { c.as_ref() } {
+            c.signal::<GlobalRuntime>(());
+        }
+    }
+
+    fn on_focus_out(c: *const u8) {
+        let c = c as *const Callback<()>;
+        if let Some(c) = unsafe { c.as_ref() } {
+            c.signal::<GlobalRuntime>(());
+        }
+    }
+
+    fn on_context_menu(c: *const u8, x: f64, y: f64) {
+        let c = c as *const Callback<Point>;
+        if let Some(c) = unsafe { c.as_ref() } {
+            c.signal::<GlobalRuntime>(Point::new(x, y));
+        }
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
         self.on_press.wait().await
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
         self.on_release.wait().await
     }
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         self.on_move.wait().await
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub async fn wait_mouse_enter(&self) {
+        self.on_enter.wait().await
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        self.on_leave.wait().await
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
         self.on_wheel.wait().await
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_key_down(&self) -> KeyEvent {
         self.on_key_down.wait().await
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_key_up(&self) -> KeyEvent {
         self.on_key_up.wait().await
     }
 
     pub async fn wait_key_char(&self) -> char {
         self.on_key_char.wait().await
+    }
+
+    pub async fn wait_focus_in(&self) {
+        self.on_focus_in.wait().await
+    }
+
+    pub async fn wait_focus_out(&self) {
+        self.on_focus_out.wait().await
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
+        self.on_context_menu.wait().await
     }
 }
 
@@ -353,37 +490,62 @@ mod ffi {
 
         unsafe fn wgpu_canvas_register_move_event(
             w: Pin<&mut QWidget>,
-            callback: unsafe fn(*const u8, i32, i32),
+            callback: unsafe fn(*const u8, f64, f64, u8),
+            data: *const u8,
+        ) -> Result<()>;
+        unsafe fn wgpu_canvas_register_enter_event(
+            w: Pin<&mut QWidget>,
+            callback: unsafe fn(*const u8),
+            data: *const u8,
+        ) -> Result<()>;
+        unsafe fn wgpu_canvas_register_leave_event(
+            w: Pin<&mut QWidget>,
+            callback: unsafe fn(*const u8),
             data: *const u8,
         ) -> Result<()>;
         unsafe fn wgpu_canvas_register_press_event(
             w: Pin<&mut QWidget>,
-            callback: unsafe fn(*const u8, QtMouseButton),
+            callback: unsafe fn(*const u8, QtMouseButton, f64, f64, u8, u8),
             data: *const u8,
         ) -> Result<()>;
         unsafe fn wgpu_canvas_register_release_event(
             w: Pin<&mut QWidget>,
-            callback: unsafe fn(*const u8, QtMouseButton),
+            callback: unsafe fn(*const u8, QtMouseButton, f64, f64, u8, u8),
             data: *const u8,
         ) -> Result<()>;
         unsafe fn wgpu_canvas_register_wheel_event(
             w: Pin<&mut QWidget>,
-            callback: unsafe fn(*const u8, i32, i32),
+            callback: unsafe fn(*const u8, f64, f64, bool, f64, f64, u8),
             data: *const u8,
         ) -> Result<()>;
         unsafe fn wgpu_canvas_register_key_down_event(
             w: Pin<&mut QWidget>,
-            callback: unsafe fn(*const u8, i32),
+            callback: unsafe fn(*const u8, i32, u8, bool),
             data: *const u8,
         ) -> Result<()>;
         unsafe fn wgpu_canvas_register_key_up_event(
             w: Pin<&mut QWidget>,
-            callback: unsafe fn(*const u8, i32),
+            callback: unsafe fn(*const u8, i32, u8),
             data: *const u8,
         ) -> Result<()>;
         unsafe fn wgpu_canvas_register_key_char_event(
             w: Pin<&mut QWidget>,
             callback: unsafe fn(*const u8, &QString),
+            data: *const u8,
+        ) -> Result<()>;
+        unsafe fn wgpu_canvas_register_focus_in_event(
+            w: Pin<&mut QWidget>,
+            callback: unsafe fn(*const u8),
+            data: *const u8,
+        ) -> Result<()>;
+        unsafe fn wgpu_canvas_register_focus_out_event(
+            w: Pin<&mut QWidget>,
+            callback: unsafe fn(*const u8),
+            data: *const u8,
+        ) -> Result<()>;
+        unsafe fn wgpu_canvas_register_context_menu_event(
+            w: Pin<&mut QWidget>,
+            callback: unsafe fn(*const u8, f64, f64),
             data: *const u8,
         ) -> Result<()>;
     }

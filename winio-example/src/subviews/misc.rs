@@ -70,8 +70,8 @@ pub enum MiscPageMessage {
     Pop,
     Show,
     RSelect(usize),
-    KeyUp(KeyCode),
-    KeyDown(KeyCode),
+    KeyUp(KeyEvent),
+    KeyDown(KeyEvent),
     KeyChar(char),
     SetPassword(bool),
     #[cfg(windows)]

@@ -1,6 +1,8 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
-use winio_primitive::{KeyCode, Measurement, MouseButton, Point, Size, Vector};
+use winio_primitive::{
+    CursorShape, KeyEvent, Measurement, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, Size,
+};
 
 use crate::{Result, Widget, not_impl};
 
@@ -37,31 +39,67 @@ impl WgpuCanvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub async fn wait_mouse_move(&self) -> Point {
+    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
         not_impl()
     }
 
-    pub async fn wait_mouse_down(&self) -> MouseButton {
+    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
         not_impl()
     }
 
-    pub async fn wait_mouse_up(&self) -> MouseButton {
+    pub fn focus(&mut self) -> Result<()> {
         not_impl()
     }
 
-    pub async fn wait_mouse_wheel(&self) -> Vector {
+    pub fn is_focused(&self) -> Result<bool> {
         not_impl()
     }
 
-    pub async fn wait_key_down(&self) -> KeyCode {
+    pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
         not_impl()
     }
 
-    pub async fn wait_key_up(&self) -> KeyCode {
+    pub async fn wait_mouse_enter(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_mouse_leave(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_mouse_down(&self) -> MouseEvent {
+        not_impl()
+    }
+
+    pub async fn wait_mouse_up(&self) -> MouseEvent {
+        not_impl()
+    }
+
+    pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
+        not_impl()
+    }
+
+    pub async fn wait_key_down(&self) -> KeyEvent {
+        not_impl()
+    }
+
+    pub async fn wait_key_up(&self) -> KeyEvent {
         not_impl()
     }
 
     pub async fn wait_key_char(&self) -> char {
+        not_impl()
+    }
+
+    pub async fn wait_focus_in(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_focus_out(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_context_menu(&self) -> Point {
         not_impl()
     }
 
