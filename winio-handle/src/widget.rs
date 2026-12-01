@@ -6,21 +6,38 @@ cfg_if::cfg_if! {
             Win32(windows_sys::Win32::Foundation::HWND, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "winui")]
             WinUI(&'a winui3::Microsoft::UI::Xaml::FrameworkElement),
-            #[cfg(not(any(feature = "win32", feature = "winui")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "win32", feature = "winui", feature = "stub")))]
             Dummy(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
         }
     } else if #[cfg(target_os = "macos")] {
         use objc2::rc::Retained;
 
-        type BorrowedWidgetInner<'a> = &'a Retained<objc2_app_kit::NSView>;
+        #[derive(Clone, Copy)]
+        enum BorrowedWidgetInner<'a> {
+            AppKit(&'a Retained<objc2_app_kit::NSView>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "android")] {
         use jni::objects::JObject;
 
-        type BorrowedWidgetInner<'a> = &'a JObject<'static>;
+        #[derive(Clone, Copy)]
+        enum BorrowedWidgetInner<'a> {
+            Android(&'a JObject<'static>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "ios")] {
         use objc2::rc::Retained;
 
-        type BorrowedWidgetInner<'a> = &'a Retained<objc2_ui_kit::UIView>;
+        #[derive(Clone, Copy)]
+        enum BorrowedWidgetInner<'a> {
+            UIKit(&'a Retained<objc2_ui_kit::UIView>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_vendor = "apple")] {
         compile_error!("Other Apple platforms (like watchOS and tvOS) are not supported yet.");
     } else {
@@ -30,7 +47,9 @@ cfg_if::cfg_if! {
             Qt(*mut core::ffi::c_void, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "gtk")]
             Gtk(&'a gtk4::Widget),
-            #[cfg(not(any(feature = "qt", feature = "gtk")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "qt", feature = "gtk", feature = "stub")))]
             Dummy(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
         }
     }
@@ -80,29 +99,37 @@ impl<'a> BorrowedWidget<'a> {
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "macos")]
 impl<'a> BorrowedWidget<'a> {
     /// Create from `NSView`.
     pub fn app_kit(view: &'a Retained<objc2_app_kit::NSView>) -> Self {
-        Self(view)
+        Self(BorrowedWidgetInner::AppKit(view))
     }
 
     /// Get `NSView`.
     pub fn as_app_kit(&self) -> &'a Retained<objc2_app_kit::NSView> {
-        self.0
+        match self.0 {
+            BorrowedWidgetInner::AppKit(view) => view,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "ios")]
 impl<'a> BorrowedWidget<'a> {
     /// Create from `UIView`.
     pub fn ui_kit(view: &'a Retained<objc2_ui_kit::UIView>) -> Self {
-        Self(view)
+        Self(BorrowedWidgetInner::UIKit(view))
     }
 
     /// Get `UIView`.
     pub fn as_ui_kit(&self) -> &'a Retained<objc2_ui_kit::UIView> {
-        self.0
+        match self.0 {
+            BorrowedWidgetInner::UIKit(view) => view,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
@@ -147,6 +174,7 @@ impl<'a> BorrowedWidget<'a> {
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "android")]
 impl<'a> BorrowedWidget<'a> {
     /// Create from Android `Widget`
@@ -155,12 +183,33 @@ impl<'a> BorrowedWidget<'a> {
     ///
     /// `j_obj` must be an valid `Widget`.
     pub unsafe fn android(j_obj: &'a JObject<'static>) -> Self {
-        BorrowedWidget(j_obj)
+        BorrowedWidget(BorrowedWidgetInner::Android(j_obj))
     }
 
     /// Get Android `Widget`.
     pub fn to_android(&self) -> &'a JObject<'static> {
-        self.0
+        match self.0 {
+            BorrowedWidgetInner::Android(j_obj) => j_obj,
+            _ => panic!("unsupported handle type"),
+        }
+    }
+}
+
+#[allow(unreachable_patterns)]
+#[cfg(feature = "stub")]
+impl<'a> BorrowedWidget<'a> {
+    /// Create from a headless stub widget handle ID.
+    pub fn stub(id: usize) -> Self {
+        Self(BorrowedWidgetInner::Stub(id, std::marker::PhantomData))
+    }
+
+    /// Get the headless stub widget handle ID. Panics if the handle is not a
+    /// stub handle.
+    pub fn as_stub(&self) -> usize {
+        match self.0 {
+            BorrowedWidgetInner::Stub(id, ..) => id,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 

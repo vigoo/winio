@@ -55,5 +55,6 @@ win32 = []
 winui = ["dep:winui3"]
 qt = []
 gtk = ["dep:gtk4"]
+stub = []
 
 raw-window-handle = ["dep:raw-window-handle"]

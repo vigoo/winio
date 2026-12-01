@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Measurement, Point, Size};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Error, Result, Widget,
+    registry::{ListBoxState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct ListBox {
@@ -11,8 +14,15 @@ pub struct ListBox {
 
 #[inherit_methods(from = "self.handle")]
 impl ListBox {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::ListBox,
+            Some(parent_id),
+            true,
+            WidgetExtra::ListBox(ListBoxState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -38,51 +48,130 @@ impl ListBox {
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn is_multiple(&self) -> Result<bool> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::ListBox(lb) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(lb.multiple)
     }
 
-    pub fn set_multiple(&mut self, _v: bool) -> Result<()> {
-        not_impl()
+    pub fn set_multiple(&mut self, v: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        lb.multiple = v;
+        if !v {
+            let mut seen = false;
+            for sel in &mut lb.selected {
+                if *sel {
+                    if seen {
+                        *sel = false;
+                    } else {
+                        seen = true;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
-    pub fn is_selected(&self, _i: usize) -> Result<bool> {
-        not_impl()
+    pub fn is_selected(&self, i: usize) -> Result<bool> {
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::ListBox(lb) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(lb.selected.get(i).copied().unwrap_or(false))
     }
 
-    pub fn set_selected(&mut self, _i: usize, _v: bool) -> Result<()> {
-        not_impl()
+    pub fn set_selected(&mut self, i: usize, v: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        if i >= lb.selected.len() {
+            return Err(Error::InvalidHandle);
+        }
+        if v && !lb.multiple {
+            lb.selected.fill(false);
+        }
+        lb.selected[i] = v;
+        Ok(())
     }
 
     pub fn len(&self) -> Result<usize> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::ListBox(lb) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(lb.items.len())
     }
 
     pub fn is_empty(&self) -> Result<bool> {
-        not_impl()
+        Ok(self.len()? == 0)
     }
 
     pub fn clear(&mut self) -> Result<()> {
-        not_impl()
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        lb.items.clear();
+        lb.selected.clear();
+        Ok(())
     }
 
-    pub fn get(&self, _i: usize) -> Result<String> {
-        not_impl()
+    pub fn get(&self, i: usize) -> Result<String> {
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::ListBox(lb) = &rec.extra else {
+            unreachable!();
+        };
+        lb.items.get(i).cloned().ok_or(Error::InvalidHandle)
     }
 
-    pub fn set(&mut self, _i: usize, _s: impl AsRef<str>) -> Result<()> {
-        not_impl()
+    pub fn set(&mut self, i: usize, s: impl AsRef<str>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        let slot = lb.items.get_mut(i).ok_or(Error::InvalidHandle)?;
+        *slot = s.as_ref().to_string();
+        Ok(())
     }
 
-    pub fn insert(&mut self, _i: usize, _s: impl AsRef<str>) -> Result<()> {
-        not_impl()
+    pub fn insert(&mut self, i: usize, s: impl AsRef<str>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        let idx = i.min(lb.items.len());
+        lb.items.insert(idx, s.as_ref().to_string());
+        lb.selected.insert(idx, false);
+        Ok(())
     }
 
-    pub fn remove(&mut self, _i: usize) -> Result<()> {
-        not_impl()
+    pub fn remove(&mut self, i: usize) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        if i >= lb.items.len() {
+            return Err(Error::InvalidHandle);
+        }
+        lb.items.remove(i);
+        lb.selected.remove(i);
+        Ok(())
     }
 
     pub async fn wait_select(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::ListBox(lb) = &rec.extra else {
+                unreachable!();
+            };
+            lb.on_select.clone()
+        };
+        sig.wait().await
     }
 }
 

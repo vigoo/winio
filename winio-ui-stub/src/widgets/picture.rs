@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Measurement, Point, Size};
 
-use crate::{Image, Result, Widget, not_impl};
+use crate::{
+    Image, Result, Widget,
+    registry::{WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct Picture {
@@ -11,8 +14,15 @@ pub struct Picture {
 
 #[inherit_methods(from = "self.handle")]
 impl Picture {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::Picture,
+            Some(parent_id),
+            true,
+            WidgetExtra::Picture { image: None },
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -33,8 +43,13 @@ impl Picture {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub fn set_image(&mut self, _image: Option<&Image>) -> Result<()> {
-        not_impl()
+    pub fn set_image(&mut self, image: Option<&Image>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Picture { image: slot } = &mut rec.extra else {
+            unreachable!();
+        };
+        *slot = image.cloned();
+        Ok(())
     }
 }
 

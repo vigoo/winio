@@ -2,8 +2,6 @@ use std::{io, ops::Deref, time::Duration};
 
 use compio::{compat::Adapter, runtime::Runtime};
 
-use super::not_impl;
-
 pub struct CompioAdapter {
     runtime: Runtime,
 }
@@ -21,8 +19,9 @@ impl Adapter for CompioAdapter {
         Ok(Self { runtime })
     }
 
-    async fn wait(&self, _timeout: Option<Duration>) -> io::Result<()> {
-        not_impl()
+    async fn wait(&self, timeout: Option<Duration>) -> io::Result<()> {
+        self.runtime.poll_with(timeout);
+        Ok(())
     }
 
     fn clear(&self) -> io::Result<()> {

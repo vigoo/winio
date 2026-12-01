@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Color, Font, HAlign, Measurement, Point, Size, TextTrimming};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{LabelState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct Label {
@@ -11,8 +14,15 @@ pub struct Label {
 
 #[inherit_methods(from = "self.handle")]
 impl Label {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::Label,
+            Some(parent_id),
+            true,
+            WidgetExtra::Label(LabelState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -38,43 +48,88 @@ impl Label {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn halign(&self) -> Result<HAlign> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Label(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.halign)
     }
 
-    pub fn set_halign(&mut self, _align: HAlign) -> Result<()> {
-        not_impl()
+    pub fn set_halign(&mut self, align: HAlign) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Label(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.halign = align;
+        Ok(())
     }
 
     pub fn trimming(&self) -> Result<TextTrimming> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Label(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.trimming)
     }
 
-    pub fn set_trimming(&mut self, _trimming: TextTrimming) -> Result<()> {
-        not_impl()
+    pub fn set_trimming(&mut self, trimming: TextTrimming) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Label(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.trimming = trimming;
+        Ok(())
     }
 
     pub fn word_wrap(&self) -> Result<bool> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Label(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.word_wrap)
     }
 
-    pub fn set_word_wrap(&mut self, _wrap: bool) -> Result<()> {
-        not_impl()
+    pub fn set_word_wrap(&mut self, wrap: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Label(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.word_wrap = wrap;
+        Ok(())
     }
 
     pub fn text_color(&self) -> Result<Option<Color>> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Label(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.text_color)
     }
 
-    pub fn set_text_color(&mut self, _color: Option<Color>) -> Result<()> {
-        not_impl()
+    pub fn set_text_color(&mut self, color: Option<Color>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Label(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.text_color = color;
+        Ok(())
     }
 
     pub fn font(&self) -> Result<Font> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Label(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.font.clone())
     }
 
-    pub fn set_font(&mut self, _font: Font) -> Result<()> {
-        not_impl()
+    pub fn set_font(&mut self, font: Font) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Label(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.font = font;
+        Ok(())
     }
 }
 

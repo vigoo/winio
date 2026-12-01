@@ -10,19 +10,36 @@ cfg_if::cfg_if! {
             ),
             #[cfg(feature = "winui")]
             WinUI(&'a winui3::Microsoft::UI::Xaml::Controls::ICommandBarElement),
-            #[cfg(not(any(feature = "win32", feature = "winui")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "win32", feature = "winui", feature = "stub")))]
             Dummy(std::marker::PhantomData<&'a ()>),
         }
     } else if #[cfg(target_os = "macos")] {
         use objc2::rc::Retained;
 
-        type BorrowedToolBarItemInner<'a> = &'a Retained<objc2_app_kit::NSToolbarItem>;
+        #[derive(Clone, Copy)]
+        enum BorrowedToolBarItemInner<'a> {
+            AppKit(&'a Retained<objc2_app_kit::NSToolbarItem>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "ios")] {
         use objc2::rc::Retained;
 
-        type BorrowedToolBarItemInner<'a> = &'a Retained<objc2_ui_kit::UIBarButtonItem>;
+        #[derive(Clone, Copy)]
+        enum BorrowedToolBarItemInner<'a> {
+            UIKit(&'a Retained<objc2_ui_kit::UIBarButtonItem>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "android")] {
-        type BorrowedToolBarItemInner<'a> = &'a jni::objects::JObject<'static>;
+        #[derive(Clone, Copy)]
+        enum BorrowedToolBarItemInner<'a> {
+            Android(&'a jni::objects::JObject<'static>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else {
         #[derive(Clone, Copy)]
         enum BorrowedToolBarItemInner<'a> {
@@ -30,7 +47,9 @@ cfg_if::cfg_if! {
             Qt(*mut core::ffi::c_void, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "gtk")]
             Gtk(&'a gtk4::Widget),
-            #[cfg(not(any(feature = "qt", feature = "gtk")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "qt", feature = "gtk", feature = "stub")))]
             Dummy(std::marker::PhantomData<&'a ()>),
         }
     }
@@ -85,32 +104,41 @@ impl<'a> BorrowedToolBarItem<'a> {
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "macos")]
 impl<'a> BorrowedToolBarItem<'a> {
     /// Create from an AppKit `NSToolbarItem`.
     pub fn app_kit(item: &'a objc2::rc::Retained<objc2_app_kit::NSToolbarItem>) -> Self {
-        Self(item)
+        Self(BorrowedToolBarItemInner::AppKit(item))
     }
 
     /// Get the AppKit `NSToolbarItem`. Panic if the handle is not AppKit.
     pub fn as_app_kit(&self) -> &'a objc2::rc::Retained<objc2_app_kit::NSToolbarItem> {
-        self.0
+        match self.0 {
+            BorrowedToolBarItemInner::AppKit(item) => item,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "ios")]
 impl<'a> BorrowedToolBarItem<'a> {
     /// Create from a UIKit `UIBarButtonItem`.
     pub fn ui_kit(item: &'a objc2::rc::Retained<objc2_ui_kit::UIBarButtonItem>) -> Self {
-        Self(item)
+        Self(BorrowedToolBarItemInner::UIKit(item))
     }
 
     /// Get the UIKit `UIBarButtonItem`. Panic if the handle is not UIKit.
     pub fn as_ui_kit(&self) -> &'a objc2::rc::Retained<objc2_ui_kit::UIBarButtonItem> {
-        self.0
+        match self.0 {
+            BorrowedToolBarItemInner::UIKit(item) => item,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "android")]
 impl<'a> BorrowedToolBarItem<'a> {
     /// Create from an Android `android.view.MenuItem`.
@@ -119,12 +147,33 @@ impl<'a> BorrowedToolBarItem<'a> {
     ///
     /// `item` must be a valid `android.view.MenuItem` for the lifetime `'a`.
     pub unsafe fn android(item: &'a jni::objects::JObject<'static>) -> Self {
-        Self(item)
+        Self(BorrowedToolBarItemInner::Android(item))
     }
 
     /// Get the Android `MenuItem`, or `None` for a no-op item.
     pub fn to_android(&self) -> &'a jni::objects::JObject<'static> {
-        self.0
+        match self.0 {
+            BorrowedToolBarItemInner::Android(item) => item,
+            _ => panic!("unsupported handle type"),
+        }
+    }
+}
+
+#[allow(unreachable_patterns)]
+#[cfg(feature = "stub")]
+impl<'a> BorrowedToolBarItem<'a> {
+    /// Create from a headless stub tool bar item handle ID.
+    pub fn stub(id: usize) -> Self {
+        Self(BorrowedToolBarItemInner::Stub(id, std::marker::PhantomData))
+    }
+
+    /// Get the headless stub tool bar item handle ID. Panics if the handle is
+    /// not a stub handle.
+    pub fn as_stub(&self) -> usize {
+        match self.0 {
+            BorrowedToolBarItemInner::Stub(id, ..) => id,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 

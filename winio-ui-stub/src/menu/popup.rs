@@ -1,7 +1,7 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsMenuContainer;
 
-use crate::{Image, Result, menu::MenuHandle, not_impl};
+use crate::{Image, Result, menu::MenuHandle, registry::MenuKind};
 
 #[derive(Debug)]
 pub struct PopupMenuItem {
@@ -10,8 +10,11 @@ pub struct PopupMenuItem {
 
 #[inherit_methods(from = "self.handle")]
 impl PopupMenuItem {
-    pub fn new(_parent: impl AsMenuContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsMenuContainer) -> Result<Self> {
+        let parent_id = parent.as_menu_container().as_stub();
+        Ok(Self {
+            handle: MenuHandle::new(MenuKind::PopupMenuItem, Some(parent_id)),
+        })
     }
 
     pub fn is_enabled(&self) -> Result<bool>;

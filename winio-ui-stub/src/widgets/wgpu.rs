@@ -4,7 +4,10 @@ use winio_primitive::{
     CursorShape, KeyEvent, Measurement, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, Size,
 };
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{self, WgpuState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct WgpuCanvas {
@@ -13,8 +16,15 @@ pub struct WgpuCanvas {
 
 #[inherit_methods(from = "self.handle")]
 impl WgpuCanvas {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::WgpuCanvas,
+            Some(parent_id),
+            true,
+            WidgetExtra::WgpuCanvas(Box::default(), WgpuState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -39,91 +49,194 @@ impl WgpuCanvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
-        not_impl()
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::WgpuCanvas(c, _) = &mut rec.extra else {
+            unreachable!();
+        };
+        c.cursor = cursor;
+        Ok(())
     }
 
-    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
-        not_impl()
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::WgpuCanvas(c, _) = &mut rec.extra else {
+            unreachable!();
+        };
+        c.mouse_captured = capture;
+        Ok(())
     }
 
     pub fn focus(&mut self) -> Result<()> {
-        not_impl()
+        registry::set_focus(Some(self.handle.id));
+        Ok(())
     }
 
     pub fn is_focused(&self) -> Result<bool> {
-        not_impl()
+        Ok(self.handle.record.borrow().focused)
     }
 
     pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_move.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_enter(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_enter.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_leave(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_leave.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_down(&self) -> MouseEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_down.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_up(&self) -> MouseEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_up.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_wheel.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_key_down(&self) -> KeyEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_key_down.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_key_up(&self) -> KeyEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_key_up.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_key_char(&self) -> char {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_key_char.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_focus_in(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_focus_in.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_focus_out(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_focus_out.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_context_menu(&self) -> Point {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::WgpuCanvas(c, _) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_context_menu.clone()
+        };
+        sig.wait().await
     }
 
     pub fn bind(&self, _instance: &wgpu::Instance, _adapter: &wgpu::Adapter) {
-        not_impl()
+        let _ = (_instance, _adapter);
     }
 
     pub fn present_mode(&self) -> Option<wgpu::PresentMode> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::WgpuCanvas(_, w) = &rec.extra else {
+            unreachable!();
+        };
+        w.present_mode
     }
 
-    pub fn set_present_mode(&mut self, _mode: wgpu::PresentMode) {
-        not_impl()
+    pub fn set_present_mode(&mut self, mode: wgpu::PresentMode) {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::WgpuCanvas(_, w) = &mut rec.extra else {
+            unreachable!();
+        };
+        w.present_mode = Some(mode);
     }
 
     pub fn acquire(
         &self,
         _device: &wgpu::Device,
     ) -> Option<(wgpu::Texture, wgpu::TextureView, wgpu::TextureFormat)> {
-        not_impl()
+        None
     }
 
     pub fn present(&self, _queue: &wgpu::Queue) -> Result<()> {
-        not_impl()
+        Ok(())
     }
 }
 

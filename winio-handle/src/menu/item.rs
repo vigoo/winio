@@ -6,20 +6,36 @@ cfg_if::cfg_if! {
             Win32(windows_sys::Win32::UI::WindowsAndMessaging::HMENU, u32, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "winui")]
             WinUI(&'a winui3::Microsoft::UI::Xaml::Controls::MenuFlyoutItemBase),
-            #[cfg(not(any(feature = "win32", feature = "winui")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "win32", feature = "winui", feature = "stub")))]
             Dummy(std::marker::PhantomData<&'a ()>),
         }
     } else if #[cfg(target_os = "macos")] {
         use objc2::rc::Retained;
 
-        type BorrowedMenuItemInner<'a> = &'a Retained<objc2_app_kit::NSMenuItem>;
+        #[derive(Clone, Copy)]
+        enum BorrowedMenuItemInner<'a> {
+            AppKit(&'a Retained<objc2_app_kit::NSMenuItem>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "ios")] {
         #[derive(Clone, Copy)]
-        struct BorrowedMenuItemInner<'a>(usize, std::marker::PhantomData<&'a ()>);
+        enum BorrowedMenuItemInner<'a> {
+            UIKit(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "android")] {
         use jni::objects::JObject;
 
-        type BorrowedMenuItemInner<'a> = &'a JObject<'static>;
+        #[derive(Clone, Copy)]
+        enum BorrowedMenuItemInner<'a> {
+            Android(&'a JObject<'static>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else {
         #[derive(Clone, Copy)]
         enum BorrowedMenuItemInner<'a> {
@@ -27,7 +43,9 @@ cfg_if::cfg_if! {
             Qt(*mut core::ffi::c_void, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "gtk")]
             Gtk(&'a gtk4::gio::MenuItem),
-            #[cfg(not(any(feature = "qt", feature = "gtk")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "qt", feature = "gtk", feature = "stub")))]
             Dummy(std::marker::PhantomData<&'a ()>),
         }
     }
@@ -84,32 +102,41 @@ impl<'a> BorrowedMenuItem<'a> {
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "macos")]
 impl<'a> BorrowedMenuItem<'a> {
     /// Create from `NSMenuItem`.
     pub fn app_kit(menu_item: &'a Retained<objc2_app_kit::NSMenuItem>) -> Self {
-        Self(menu_item)
+        Self(BorrowedMenuItemInner::AppKit(menu_item))
     }
 
     /// Get `NSMenuItem`.
     pub fn as_app_kit(&self) -> &'a Retained<objc2_app_kit::NSMenuItem> {
-        self.0
+        match self.0 {
+            BorrowedMenuItemInner::AppKit(menu_item) => menu_item,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "ios")]
 impl<'a> BorrowedMenuItem<'a> {
     /// Create from the key of a node of the UIKit menu tree.
     pub fn ui_kit(key: usize) -> Self {
-        Self(BorrowedMenuItemInner(key, std::marker::PhantomData))
+        Self(BorrowedMenuItemInner::UIKit(key, std::marker::PhantomData))
     }
 
     /// Get the key of the node of the UIKit menu tree.
     pub fn as_ui_kit(&self) -> usize {
-        self.0.0
+        match self.0 {
+            BorrowedMenuItemInner::UIKit(key, ..) => key,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "android")]
 impl<'a> BorrowedMenuItem<'a> {
     /// Create from Android `MenuItem`.
@@ -118,12 +145,33 @@ impl<'a> BorrowedMenuItem<'a> {
     ///
     /// `j_obj` must be a valid `android.view.MenuItem`.
     pub unsafe fn android(j_obj: &'a JObject<'static>) -> Self {
-        Self(j_obj)
+        Self(BorrowedMenuItemInner::Android(j_obj))
     }
 
     /// Get Android `MenuItem`.
     pub fn to_android(&self) -> &'a JObject<'static> {
-        self.0
+        match self.0 {
+            BorrowedMenuItemInner::Android(j_obj) => j_obj,
+            _ => panic!("unsupported handle type"),
+        }
+    }
+}
+
+#[allow(unreachable_patterns)]
+#[cfg(feature = "stub")]
+impl<'a> BorrowedMenuItem<'a> {
+    /// Create from a headless stub menu item handle ID.
+    pub fn stub(id: usize) -> Self {
+        Self(BorrowedMenuItemInner::Stub(id, std::marker::PhantomData))
+    }
+
+    /// Get the headless stub menu item handle ID. Panics if the handle is not a
+    /// stub handle.
+    pub fn as_stub(&self) -> usize {
+        match self.0 {
+            BorrowedMenuItemInner::Stub(id, ..) => id,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 

@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsContainer, AsWindow, BorrowedContainer, BorrowedWidget, BorrowedWindow};
 use winio_primitive::{Point, Size};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{self, DialogState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct Dialog {
@@ -12,12 +15,20 @@ pub struct Dialog {
 #[inherit_methods(from = "self.handle")]
 impl Dialog {
     pub fn new(
-        _owner: Option<BorrowedWindow<'_>>,
-        _modal: bool,
-        _resizable: bool,
-        _sheet: bool,
+        owner: Option<BorrowedWindow<'_>>,
+        modal: bool,
+        resizable: bool,
+        sheet: bool,
     ) -> Result<Self> {
-        not_impl()
+        let state = DialogState {
+            owner: owner.map(|w| w.as_stub()),
+            modal,
+            resizable,
+            sheet,
+            ..Default::default()
+        };
+        let handle = Widget::new(WidgetKind::Dialog, None, false, WidgetExtra::Dialog(state));
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -33,62 +44,137 @@ impl Dialog {
     pub fn set_size(&mut self, v: Size) -> Result<()>;
 
     pub fn client_size(&self) -> Result<Size> {
-        not_impl()
+        self.handle.size()
     }
 
     pub fn scale_factor(&self) -> Result<f64> {
-        not_impl()
+        let override_sf = self.handle.record.borrow().scale_factor_override;
+        Ok(override_sf.unwrap_or_else(|| registry::with_registry(|r| r.scale_factor)))
     }
 
     pub fn text(&self) -> Result<String>;
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub fn set_default_button(&mut self, _button: Option<BorrowedWidget<'_>>) -> Result<()> {
-        not_impl()
+    pub fn set_default_button(&mut self, button: Option<BorrowedWidget<'_>>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Dialog(d) = &mut rec.extra else {
+            unreachable!();
+        };
+        d.default_button = button.map(|b| b.as_stub());
+        Ok(())
     }
 
     pub fn center_on_owner(&mut self) -> Result<()> {
-        not_impl()
+        let (owner_id, my_size) = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            (d.owner, rec.size)
+        };
+        let target_rect = if let Some(owner_id) = owner_id
+            && let Some(owner_rc) = registry::with_registry(|r| r.get_widget(owner_id))
+        {
+            let owner = owner_rc.borrow();
+            Some(winio_primitive::Rect::new(owner.loc, owner.size))
+        } else {
+            registry::with_registry(|r| r.monitors.first().map(|m| m.client_scaled()))
+        };
+        if let Some(rect) = target_rect {
+            let x = rect.origin.x + (rect.size.width - my_size.width) * 0.5;
+            let y = rect.origin.y + (rect.size.height - my_size.height) * 0.5;
+            self.handle.set_loc(Point::new(x, y))?;
+        }
+        Ok(())
     }
 
     pub async fn wait_size(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_size.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_move(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_move.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_close(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_close.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_accept(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_accept.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_cancel(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_cancel.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_theme_changed(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_theme_changed.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_scale_factor_changed(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Dialog(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_scale_factor_changed.clone()
+        };
+        sig.wait().await
     }
 }
 
 impl AsWindow for Dialog {
     fn as_window(&self) -> BorrowedWindow<'_> {
-        not_impl()
+        self.handle.as_window()
     }
 }
 
 impl AsContainer for Dialog {
     fn as_container(&self) -> BorrowedContainer<'_> {
-        not_impl()
+        self.handle.as_container()
     }
 }

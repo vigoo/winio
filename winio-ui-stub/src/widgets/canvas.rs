@@ -1,6 +1,6 @@
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::RefCell, rc::Rc};
 
-use image::DynamicImage;
+use image::{DynamicImage, RgbaImage};
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{
@@ -10,7 +10,12 @@ use winio_primitive::{
     Transform,
 };
 
-use crate::{Result, Widget, not_impl};
+#[cfg(feature = "accessibility")]
+use crate::registry::CanvasState;
+use crate::{
+    Error, Result, Widget,
+    registry::{self, DrawOp, WidgetExtra, WidgetKind, WidgetRecord},
+};
 
 #[derive(Debug)]
 pub struct Canvas {
@@ -19,8 +24,15 @@ pub struct Canvas {
 
 #[inherit_methods(from = "self.handle")]
 impl Canvas {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::Canvas,
+            Some(parent_id),
+            true,
+            WidgetExtra::Canvas(Box::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -46,91 +58,233 @@ impl Canvas {
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn scale_factor(&self) -> Result<f64> {
-        not_impl()
+        let override_sf = self.handle.record.borrow().scale_factor_override;
+        Ok(override_sf.unwrap_or_else(|| registry::with_registry(|r| r.scale_factor)))
     }
 
-    pub fn set_cursor(&mut self, _cursor: CursorShape) -> Result<()> {
-        not_impl()
+    pub fn set_cursor(&mut self, cursor: CursorShape) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Canvas(c) = &mut rec.extra else {
+            unreachable!();
+        };
+        c.cursor = cursor;
+        Ok(())
     }
 
-    pub fn set_mouse_capture(&mut self, _capture: bool) -> Result<()> {
-        not_impl()
+    pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Canvas(c) = &mut rec.extra else {
+            unreachable!();
+        };
+        c.mouse_captured = capture;
+        Ok(())
     }
 
     pub fn focus(&mut self) -> Result<()> {
-        not_impl()
+        registry::set_focus(Some(self.handle.id));
+        Ok(())
     }
 
     pub fn is_focused(&self) -> Result<bool> {
-        not_impl()
+        Ok(self.handle.record.borrow().focused)
     }
 
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
-        not_impl()
+        {
+            let mut rec = self.handle.record.borrow_mut();
+            let WidgetExtra::Canvas(c) = &mut rec.extra else {
+                unreachable!();
+            };
+            c.draw_ops.clear();
+            c.transform = Transform::identity();
+            c.interpolation_mode = InterpolationMode::Linear;
+            c.clip_stack.clear();
+        }
+        Ok(DrawingContext {
+            target: DrawTarget::Canvas(self.handle.record.clone()),
+            _marker: std::marker::PhantomData,
+        })
     }
 
     pub async fn wait_mouse_move(&self) -> MouseMoveEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_move.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_enter(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_enter.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_leave(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_leave.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_down(&self) -> MouseEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_down.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_up(&self) -> MouseEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_up.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_mouse_wheel(&self) -> MouseWheelEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_mouse_wheel.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_key_down(&self) -> KeyEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_key_down.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_key_up(&self) -> KeyEvent {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_key_up.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_key_char(&self) -> char {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_key_char.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_focus_in(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_focus_in.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_focus_out(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_focus_out.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_context_menu(&self) -> Point {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_context_menu.clone()
+        };
+        sig.wait().await
     }
 
     #[cfg(feature = "accessibility")]
-    pub fn enable_accessibility(&mut self, _initial_tree: accesskit::TreeUpdate) -> Result<()> {
-        not_impl()
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Canvas(c) = &mut rec.extra else {
+            unreachable!();
+        };
+        c.a11y_enabled = true;
+        c.a11y_nodes.clear();
+        apply_a11y_update(c, initial_tree);
+        Ok(())
     }
 
     #[cfg(feature = "accessibility")]
-    pub fn update_accessibility(&mut self, _update: accesskit::TreeUpdate) -> Result<()> {
-        not_impl()
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Canvas(c) = &mut rec.extra else {
+            unreachable!();
+        };
+        if c.a11y_enabled {
+            apply_a11y_update(c, update);
+        }
+        Ok(())
     }
 
     #[cfg(feature = "accessibility")]
     pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Canvas(c) = &rec.extra else {
+                unreachable!();
+            };
+            c.on_a11y_action.clone()
+        };
+        sig.wait().await
     }
+}
+
+#[cfg(feature = "accessibility")]
+fn apply_a11y_update(c: &mut CanvasState, update: accesskit::TreeUpdate) {
+    if let Some(tree) = &update.tree {
+        c.a11y_root = Some(tree.root);
+    }
+    c.a11y_focus = Some(update.focus);
+    for (id, node) in &update.nodes {
+        c.a11y_nodes.insert(*id, node.clone());
+    }
+    c.a11y_updates.push(update);
 }
 
 winio_handle::impl_as_widget!(Canvas, handle);
@@ -151,187 +305,344 @@ impl<P: Pen> Pen for &P {}
 
 impl<B: Brush> Pen for BrushPen<B> {}
 
-pub struct DrawingContext<'a>(std::marker::PhantomData<&'a ()>);
+enum DrawTarget {
+    Canvas(Rc<RefCell<WidgetRecord>>),
+    Image {
+        transform: Transform,
+        interpolation_mode: InterpolationMode,
+        clip_stack: Vec<Rect>,
+    },
+}
+
+pub struct DrawingContext<'a> {
+    target: DrawTarget,
+    _marker: std::marker::PhantomData<&'a mut ()>,
+}
 
 impl DrawingContext<'_> {
-    pub fn close(self) -> Result<()> {
-        not_impl()
+    fn record_op(&mut self, op: DrawOp) {
+        if let DrawTarget::Canvas(rec) = &self.target {
+            let mut r = rec.borrow_mut();
+            if let WidgetExtra::Canvas(c) = &mut r.extra {
+                c.draw_ops.push(op);
+            }
+        }
     }
 
-    pub fn set_transform(&mut self, _transform: Transform) -> Result<()> {
-        not_impl()
+    pub fn close(self) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn set_transform(&mut self, transform: Transform) -> Result<()> {
+        match &mut self.target {
+            DrawTarget::Canvas(rec) => {
+                let mut r = rec.borrow_mut();
+                if let WidgetExtra::Canvas(c) = &mut r.extra {
+                    c.transform = transform;
+                    c.draw_ops.push(DrawOp::SetTransform(transform));
+                }
+            }
+            DrawTarget::Image { transform: t, .. } => {
+                *t = transform;
+            }
+        }
+        Ok(())
     }
 
     pub fn transform(&self) -> Result<Transform> {
-        not_impl()
+        match &self.target {
+            DrawTarget::Canvas(rec) => {
+                let r = rec.borrow();
+                let WidgetExtra::Canvas(c) = &r.extra else {
+                    unreachable!();
+                };
+                Ok(c.transform)
+            }
+            DrawTarget::Image { transform, .. } => Ok(*transform),
+        }
     }
 
-    pub fn clear(&mut self, _color: Color) -> Result<()> {
-        not_impl()
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        self.record_op(DrawOp::Clear(color));
+        Ok(())
     }
 
-    pub fn push_clip(&mut self, _rect: Rect) -> Result<()> {
-        not_impl()
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        match &mut self.target {
+            DrawTarget::Canvas(rec) => {
+                let mut r = rec.borrow_mut();
+                if let WidgetExtra::Canvas(c) = &mut r.extra {
+                    c.clip_stack.push(rect);
+                    c.draw_ops.push(DrawOp::PushClip(rect));
+                }
+            }
+            DrawTarget::Image { clip_stack, .. } => {
+                clip_stack.push(rect);
+            }
+        }
+        Ok(())
     }
 
     pub fn pop_clip(&mut self) -> Result<()> {
-        not_impl()
+        match &mut self.target {
+            DrawTarget::Canvas(rec) => {
+                let mut r = rec.borrow_mut();
+                if let WidgetExtra::Canvas(c) = &mut r.extra {
+                    c.clip_stack.pop();
+                    c.draw_ops.push(DrawOp::PopClip);
+                }
+            }
+            DrawTarget::Image { clip_stack, .. } => {
+                clip_stack.pop();
+            }
+        }
+        Ok(())
     }
 
     pub fn interpolation_mode(&self) -> InterpolationMode {
-        not_impl()
+        match &self.target {
+            DrawTarget::Canvas(rec) => {
+                let r = rec.borrow();
+                let WidgetExtra::Canvas(c) = &r.extra else {
+                    unreachable!();
+                };
+                c.interpolation_mode
+            }
+            DrawTarget::Image {
+                interpolation_mode, ..
+            } => *interpolation_mode,
+        }
     }
 
-    pub fn set_interpolation_mode(&mut self, _mode: InterpolationMode) {
-        not_impl()
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        match &mut self.target {
+            DrawTarget::Canvas(rec) => {
+                let mut r = rec.borrow_mut();
+                if let WidgetExtra::Canvas(c) = &mut r.extra {
+                    c.interpolation_mode = mode;
+                    c.draw_ops.push(DrawOp::SetInterpolationMode(mode));
+                }
+            }
+            DrawTarget::Image {
+                interpolation_mode, ..
+            } => {
+                *interpolation_mode = mode;
+            }
+        }
     }
 
     pub fn draw_path(&mut self, _pen: impl Pen, _path: &DrawingPath) -> Result<()> {
-        not_impl()
+        self.record_op(DrawOp::DrawPath);
+        Ok(())
     }
 
     pub fn fill_path(&mut self, _brush: impl Brush, _path: &DrawingPath) -> Result<()> {
-        not_impl()
+        self.record_op(DrawOp::FillPath);
+        Ok(())
     }
 
-    pub fn draw_arc(&mut self, _pen: impl Pen, _rect: Rect, _start: f64, _end: f64) -> Result<()> {
-        not_impl()
+    pub fn draw_arc(&mut self, _pen: impl Pen, rect: Rect, start: f64, end: f64) -> Result<()> {
+        self.record_op(DrawOp::DrawArc { rect, start, end });
+        Ok(())
     }
 
-    pub fn draw_pie(&mut self, _pen: impl Pen, _rect: Rect, _start: f64, _end: f64) -> Result<()> {
-        not_impl()
+    pub fn draw_pie(&mut self, _pen: impl Pen, rect: Rect, start: f64, end: f64) -> Result<()> {
+        self.record_op(DrawOp::DrawPie { rect, start, end });
+        Ok(())
     }
 
-    pub fn fill_pie(
-        &mut self,
-        _brush: impl Brush,
-        _rect: Rect,
-        _start: f64,
-        _end: f64,
-    ) -> Result<()> {
-        not_impl()
+    pub fn fill_pie(&mut self, _brush: impl Brush, rect: Rect, start: f64, end: f64) -> Result<()> {
+        self.record_op(DrawOp::FillPie { rect, start, end });
+        Ok(())
     }
 
-    pub fn draw_ellipse(&mut self, _pen: impl Pen, _rect: Rect) -> Result<()> {
-        not_impl()
+    pub fn draw_ellipse(&mut self, _pen: impl Pen, rect: Rect) -> Result<()> {
+        self.record_op(DrawOp::DrawEllipse(rect));
+        Ok(())
     }
 
-    pub fn fill_ellipse(&mut self, _brush: impl Brush, _rect: Rect) -> Result<()> {
-        not_impl()
+    pub fn fill_ellipse(&mut self, _brush: impl Brush, rect: Rect) -> Result<()> {
+        self.record_op(DrawOp::FillEllipse(rect));
+        Ok(())
     }
 
-    pub fn draw_line(&mut self, _pen: impl Pen, _start: Point, _end: Point) -> Result<()> {
-        not_impl()
+    pub fn draw_line(&mut self, _pen: impl Pen, start: Point, end: Point) -> Result<()> {
+        self.record_op(DrawOp::DrawLine { start, end });
+        Ok(())
     }
 
-    pub fn draw_rect(&mut self, _pen: impl Pen, _rect: Rect) -> Result<()> {
-        not_impl()
+    pub fn draw_rect(&mut self, _pen: impl Pen, rect: Rect) -> Result<()> {
+        self.record_op(DrawOp::DrawRect(rect));
+        Ok(())
     }
 
-    pub fn fill_rect(&mut self, _brush: impl Brush, _rect: Rect) -> Result<()> {
-        not_impl()
+    pub fn fill_rect(&mut self, _brush: impl Brush, rect: Rect) -> Result<()> {
+        self.record_op(DrawOp::FillRect(rect));
+        Ok(())
     }
 
-    pub fn draw_round_rect(&mut self, _pen: impl Pen, _rect: Rect, _round: Size) -> Result<()> {
-        not_impl()
+    pub fn draw_round_rect(&mut self, _pen: impl Pen, rect: Rect, round: Size) -> Result<()> {
+        self.record_op(DrawOp::DrawRoundRect { rect, round });
+        Ok(())
     }
 
-    pub fn fill_round_rect(&mut self, _brush: impl Brush, _rect: Rect, _round: Size) -> Result<()> {
-        not_impl()
+    pub fn fill_round_rect(&mut self, _brush: impl Brush, rect: Rect, round: Size) -> Result<()> {
+        self.record_op(DrawOp::FillRoundRect { rect, round });
+        Ok(())
     }
 
     pub fn draw_str(
         &mut self,
         _brush: impl Brush,
-        _font: Font,
-        _anchor: RelativePoint,
-        _pos: Point,
-        _text: &str,
+        font: Font,
+        anchor: RelativePoint,
+        pos: Point,
+        text: &str,
     ) -> Result<()> {
-        not_impl()
+        self.record_op(DrawOp::DrawStr {
+            font,
+            anchor,
+            pos,
+            text: text.to_string(),
+        });
+        Ok(())
     }
 
-    pub fn measure_str(&self, _font: Font, _text: &str) -> Result<Size> {
-        not_impl()
+    pub fn measure_str(&self, font: Font, text: &str) -> Result<Size> {
+        let lines: Vec<&str> = text.split('\n').collect();
+        let max_chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+        let width = (max_chars as f64) * font.size * 0.6;
+        let height = (lines.len().max(1) as f64) * font.size * 1.2;
+        Ok(Size::new(width, height))
     }
 
-    pub fn create_image(&self, _image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
-        not_impl()
+    pub fn create_image(&self, image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
+        Ok(DrawingImage {
+            inner: image.into_owned(),
+        })
     }
 
     pub fn create_image_with_options(
         &self,
-        _image: Cow<'_, DynamicImage>,
+        image: Cow<'_, DynamicImage>,
         _options: DrawingImageOptions,
     ) -> Result<DrawingImage> {
-        not_impl()
+        Ok(DrawingImage {
+            inner: image.into_owned(),
+        })
     }
 
     pub fn create_image_from_rgba_bytes(
         &self,
-        _width: u32,
-        _height: u32,
-        _pixels: &[u8],
+        width: u32,
+        height: u32,
+        pixels: &[u8],
         _options: DrawingImageOptions,
     ) -> Result<DrawingImage> {
-        not_impl()
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or(Error::InvalidHandle)?;
+        if pixels.len() != expected {
+            return Err(Error::InvalidHandle);
+        }
+        let img =
+            RgbaImage::from_raw(width, height, pixels.to_vec()).ok_or(Error::InvalidHandle)?;
+        Ok(DrawingImage {
+            inner: DynamicImage::ImageRgba8(img),
+        })
     }
 
     pub fn draw_image(
         &mut self,
         _image: &DrawingImage,
-        _rect: Rect,
-        _clip: Option<BitmapRect>,
+        rect: Rect,
+        clip: Option<BitmapRect>,
     ) -> Result<()> {
-        not_impl()
+        self.record_op(DrawOp::DrawImage { rect, clip });
+        Ok(())
     }
 
-    pub fn create_path_builder(&self, _start: Point) -> Result<DrawingPathBuilder> {
-        not_impl()
+    pub fn create_path_builder(&self, start: Point) -> Result<DrawingPathBuilder> {
+        Ok(DrawingPathBuilder {
+            points: vec![start],
+        })
     }
 }
 
-pub struct DrawingImage;
+#[derive(Debug, Clone)]
+pub struct DrawingImage {
+    pub(crate) inner: DynamicImage,
+}
 
 impl DrawingImage {
-    pub fn new(_size: BitmapSize) -> Result<Self> {
-        not_impl()
+    pub fn new(size: BitmapSize) -> Result<Self> {
+        let w = u32::try_from(size.width).map_err(|_| Error::InvalidHandle)?;
+        let h = u32::try_from(size.height).map_err(|_| Error::InvalidHandle)?;
+        Ok(Self {
+            inner: DynamicImage::ImageRgba8(RgbaImage::new(w, h)),
+        })
     }
 
     pub fn size(&self) -> Result<BitmapSize> {
-        not_impl()
+        Ok(BitmapSize::new(
+            self.inner.width() as usize,
+            self.inner.height() as usize,
+        ))
     }
 
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
-        not_impl()
+        Ok(DrawingContext {
+            target: DrawTarget::Image {
+                transform: Transform::identity(),
+                interpolation_mode: InterpolationMode::Linear,
+                clip_stack: Vec::new(),
+            },
+            _marker: std::marker::PhantomData,
+        })
     }
 }
 
-pub struct DrawingPath;
+#[derive(Debug, Clone)]
+pub struct DrawingPath {
+    #[allow(dead_code)]
+    points: Vec<Point>,
+    #[allow(dead_code)]
+    closed: bool,
+}
 
-pub struct DrawingPathBuilder;
+#[derive(Debug, Clone)]
+pub struct DrawingPathBuilder {
+    points: Vec<Point>,
+}
 
 impl DrawingPathBuilder {
-    pub fn add_line(&mut self, _p: Point) -> Result<()> {
-        not_impl()
+    pub fn add_line(&mut self, p: Point) -> Result<()> {
+        self.points.push(p);
+        Ok(())
     }
 
     pub fn add_arc(
         &mut self,
-        _center: Point,
+        center: Point,
         _radius: Size,
         _start: f64,
         _end: f64,
         _clockwise: bool,
     ) -> Result<()> {
-        not_impl()
+        self.points.push(center);
+        Ok(())
     }
 
-    pub fn add_bezier(&mut self, _p1: Point, _p2: Point, _p3: Point) -> Result<()> {
-        not_impl()
+    pub fn add_bezier(&mut self, _p1: Point, _p2: Point, p3: Point) -> Result<()> {
+        self.points.push(p3);
+        Ok(())
     }
 
-    pub fn build(self, _close: bool) -> Result<DrawingPath> {
-        not_impl()
+    pub fn build(self, close: bool) -> Result<DrawingPath> {
+        Ok(DrawingPath {
+            points: self.points,
+            closed: close,
+        })
     }
 }

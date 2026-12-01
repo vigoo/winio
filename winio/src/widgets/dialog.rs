@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
 use winio_handle::{AsWidget, MaybeBorrowedWindow};
@@ -79,6 +81,7 @@ impl<'a, T: Into<MaybeBorrowedWindow<'a>>> From<T> for DialogInit<'a> {
 #[derive(Debug)]
 pub struct Dialog {
     widget: sys::Dialog,
+    last_scale: Cell<Option<f64>>,
 }
 
 impl Failable for Dialog {
@@ -191,7 +194,14 @@ impl Component for Dialog {
 
     async fn init(init: Self::Init<'_>, _sender: &ComponentSender<Self>) -> Result<Self> {
         let widget = sys::Dialog::new(init.owner.0, init.modal, init.resizable, init.sheet)?;
-        Ok(Self { widget })
+        let initial_scale = widget
+            .scale_factor()
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0);
+        Ok(Self {
+            widget,
+            last_scale: Cell::new(initial_scale),
+        })
     }
 
     async fn start(&mut self, sender: &ComponentSender<Self>) -> ! {
@@ -232,19 +242,14 @@ impl Component for Dialog {
             }
         };
         let fut_scale = async {
-            let mut last_scale = self
-                .widget
-                .scale_factor()
-                .ok()
-                .filter(|s| s.is_finite() && *s > 0.0);
             loop {
                 self.widget.wait_scale_factor_changed().await;
                 if let Ok(scale) = self.widget.scale_factor()
                     && scale.is_finite()
                     && scale > 0.0
-                    && last_scale != Some(scale)
+                    && self.last_scale.get() != Some(scale)
                 {
-                    last_scale = Some(scale);
+                    self.last_scale.set(Some(scale));
                     sender.output(DialogEvent::ScaleFactorChanged(scale));
                 }
             }

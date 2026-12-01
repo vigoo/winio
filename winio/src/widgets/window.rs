@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
 use winio_layout::Layoutable;
@@ -17,6 +19,7 @@ use crate::{
 #[derive(Debug)]
 pub struct Window {
     widget: sys::Window,
+    last_scale: Cell<Option<f64>>,
 }
 
 impl Failable for Window {
@@ -158,7 +161,14 @@ impl Component for Window {
 
     async fn init(_init: Self::Init<'_>, _sender: &ComponentSender<Self>) -> Result<Self> {
         let widget = sys::Window::new()?;
-        Ok(Self { widget })
+        let initial_scale = widget
+            .scale_factor()
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0);
+        Ok(Self {
+            widget,
+            last_scale: Cell::new(initial_scale),
+        })
     }
 
     async fn start(&mut self, sender: &ComponentSender<Self>) -> ! {
@@ -187,19 +197,14 @@ impl Component for Window {
             }
         };
         let fut_scale = async {
-            let mut last_scale = self
-                .widget
-                .scale_factor()
-                .ok()
-                .filter(|s| s.is_finite() && *s > 0.0);
             loop {
                 self.widget.wait_scale_factor_changed().await;
                 if let Ok(scale) = self.widget.scale_factor()
                     && scale.is_finite()
                     && scale > 0.0
-                    && last_scale != Some(scale)
+                    && self.last_scale.get() != Some(scale)
                 {
-                    last_scale = Some(scale);
+                    self.last_scale.set(Some(scale));
                     sender.output(WindowEvent::ScaleFactorChanged(scale));
                 }
             }

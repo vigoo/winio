@@ -3,7 +3,7 @@ use inherit_methods_macro::inherit_methods;
 use crate::{
     Result,
     menu::{MenuBar, MenuHandle},
-    not_impl,
+    registry::MenuKind,
 };
 
 #[derive(Debug)]
@@ -13,8 +13,10 @@ pub struct MenuBarItem {
 
 #[inherit_methods(from = "self.handle")]
 impl MenuBarItem {
-    pub fn new(_parent: &MenuBar) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: &MenuBar) -> Result<Self> {
+        Ok(Self {
+            handle: MenuHandle::new(MenuKind::MenuBarItem, Some(parent.handle.id)),
+        })
     }
 
     pub fn is_enabled(&self) -> Result<bool>;

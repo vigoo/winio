@@ -2,7 +2,11 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Measurement, Point, Size};
 
-use crate::{Image, Result, Widget, menu::MenuHandle, not_impl};
+use crate::{
+    Image, Result, Widget,
+    menu::MenuHandle,
+    registry::{MenuKind, StubSignal, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct MenuButton {
@@ -12,8 +16,20 @@ pub struct MenuButton {
 
 #[inherit_methods(from = "self.widget")]
 impl MenuButton {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let widget = Widget::new(
+            WidgetKind::MenuButton,
+            Some(parent_id),
+            true,
+            WidgetExtra::Button {
+                checked: false,
+                has_icon: false,
+                on_click: StubSignal::new(),
+            },
+        );
+        let menu = MenuHandle::new(MenuKind::MenuButton, None);
+        Ok(Self { widget, menu })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -38,20 +54,21 @@ impl MenuButton {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub fn text(&self) -> Result<String> {
-        not_impl()
-    }
+    pub fn text(&self) -> Result<String>;
 
-    pub fn set_text(&mut self, _s: impl AsRef<str>) -> Result<()> {
-        not_impl()
-    }
+    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub fn set_icon(&mut self, _icon: Option<&Image>) -> Result<()> {
-        not_impl()
+    pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
+        let mut rec = self.widget.record.borrow_mut();
+        let WidgetExtra::Button { has_icon, .. } = &mut rec.extra else {
+            unreachable!();
+        };
+        *has_icon = icon.is_some();
+        Ok(())
     }
 
     pub async fn start(&self) -> ! {
-        not_impl()
+        std::future::pending().await
     }
 }
 

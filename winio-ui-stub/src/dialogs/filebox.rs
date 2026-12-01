@@ -1,67 +1,105 @@
-use std::ffi::OsString;
+use std::{ffi::OsString, future::Future};
 
 use winio_handle::AsWindow;
 
-use crate::{Result, not_impl, not_impl_fut};
+use crate::{
+    Result,
+    registry::{self, FileBoxInvocation},
+};
 
 #[derive(Debug, Default, Clone)]
-pub struct FileBox;
+pub struct FileBox {
+    title: String,
+    filename: String,
+    filters: Vec<FileFilter>,
+}
 
 impl FileBox {
     pub fn new() -> Self {
-        not_impl()
+        Self::default()
     }
 
-    pub fn title(&mut self, _title: impl AsRef<str>) {
-        not_impl()
+    pub fn title(&mut self, title: impl AsRef<str>) {
+        self.title = title.as_ref().to_string();
     }
 
-    pub fn filename(&mut self, _filename: impl AsRef<str>) {
-        not_impl()
+    pub fn filename(&mut self, filename: impl AsRef<str>) {
+        self.filename = filename.as_ref().to_string();
     }
 
-    pub fn filters(&mut self, _filters: impl IntoIterator<Item = FileFilter>) {
-        not_impl()
+    pub fn filters(&mut self, filters: impl IntoIterator<Item = FileFilter>) {
+        self.filters = filters.into_iter().collect();
     }
 
-    pub fn add_filter(&mut self, _filter: impl Into<FileFilter>) {
-        not_impl()
+    pub fn add_filter(&mut self, filter: impl Into<FileFilter>) {
+        self.filters.push(filter.into());
+    }
+
+    fn record_invocation(&self) {
+        let invocation = FileBoxInvocation {
+            title: self.title.clone(),
+            filename: self.filename.clone(),
+            filters: self
+                .filters
+                .iter()
+                .map(|f| (f.name.clone(), f.pattern.clone()))
+                .collect(),
+        };
+        registry::with_registry_mut(|r| {
+            r.last_file_box = Some(invocation);
+        });
     }
 
     pub fn open(
         self,
         _parent: Option<impl AsWindow>,
     ) -> Result<impl Future<Output = Result<Option<OsString>>> + 'static> {
-        Ok(not_impl_fut())
+        self.record_invocation();
+        let res = registry::with_registry_mut(|r| r.mock_file_open.pop_front().flatten());
+        Ok(std::future::ready(Ok(res)))
     }
 
     pub fn open_multiple(
         self,
         _parent: Option<impl AsWindow>,
     ) -> Result<impl Future<Output = Result<Vec<OsString>>> + 'static> {
-        Ok(not_impl_fut())
+        self.record_invocation();
+        let res = registry::with_registry_mut(|r| {
+            r.mock_file_open_multiple.pop_front().unwrap_or_default()
+        });
+        Ok(std::future::ready(Ok(res)))
     }
 
     pub fn open_folder(
         self,
         _parent: Option<impl AsWindow>,
     ) -> Result<impl Future<Output = Result<Option<OsString>>> + 'static> {
-        Ok(not_impl_fut())
+        self.record_invocation();
+        let res = registry::with_registry_mut(|r| r.mock_file_open_folder.pop_front().flatten());
+        Ok(std::future::ready(Ok(res)))
     }
 
     pub fn save(
         self,
         _parent: Option<impl AsWindow>,
     ) -> Result<impl Future<Output = Result<Option<OsString>>> + 'static> {
-        Ok(not_impl_fut())
+        self.record_invocation();
+        let res = registry::with_registry_mut(|r| r.mock_file_save.pop_front().flatten());
+        Ok(std::future::ready(Ok(res)))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FileFilter;
+pub struct FileFilter {
+    pub(crate) name: String,
+    pub(crate) pattern: String,
+}
 
 impl FileFilter {
-    pub fn new(_name: impl AsRef<str>, _pattern: impl AsRef<str>) -> Self {
-        not_impl()
+    pub fn new(name: impl AsRef<str>, pattern: impl AsRef<str>) -> Self {
+        Self {
+            name: name.as_ref().to_string(),
+            pattern: pattern.as_ref().to_string(),
+        }
     }
 }

@@ -46,6 +46,9 @@ cfg_if::cfg_if! {
             }
         }
     } else if #[cfg(target_os = "android")] {
+        #[cfg(feature = "stub")]
+        compile_error!("Cannot enable `stub` on Android; Android always uses `winio-ui-android`.");
+
         use winio_ui_android as sys;
     } else if #[cfg(target_os = "ios")] {
         #[cfg(all(feature = "stub", feature = "ui-kit"))]
@@ -95,3 +98,21 @@ pub mod prelude {
 }
 
 pub use sys::{Error, Result};
+/// Headless test driver for inspecting stub widgets and injecting synthetic
+/// events when running on the `stub` backend (`--no-default-features --features
+/// stub`).
+#[cfg(all(
+    not(target_os = "android"),
+    any(
+        feature = "stub",
+        all(windows, not(any(feature = "win32", feature = "winui"))),
+        all(target_os = "macos", not(feature = "app-kit")),
+        all(target_os = "ios", not(feature = "ui-kit")),
+        all(
+            not(any(windows, target_vendor = "apple", target_os = "android")),
+            not(any(feature = "qt", feature = "gtk")),
+        ),
+    )
+))]
+#[doc(inline)]
+pub use winio_ui_stub::test_driver;

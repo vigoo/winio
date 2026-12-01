@@ -2,7 +2,7 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsMenuContainer;
 use winio_primitive::Shortcut;
 
-use crate::{Result, menu::MenuHandle, not_impl};
+use crate::{Result, menu::MenuHandle, registry::MenuKind};
 
 #[derive(Debug)]
 pub struct RadioMenuItem {
@@ -11,8 +11,11 @@ pub struct RadioMenuItem {
 
 #[inherit_methods(from = "self.handle")]
 impl RadioMenuItem {
-    pub fn new(_parent: impl AsMenuContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsMenuContainer) -> Result<Self> {
+        let parent_id = parent.as_menu_container().as_stub();
+        Ok(Self {
+            handle: MenuHandle::new(MenuKind::RadioMenuItem, Some(parent_id)),
+        })
     }
 
     pub fn is_enabled(&self) -> Result<bool>;
@@ -32,7 +35,7 @@ impl RadioMenuItem {
     pub fn set_shortcut(&mut self, shortcut: Option<Shortcut>) -> Result<()>;
 
     pub async fn wait_click(&self) {
-        not_impl()
+        self.handle.click_signal().wait().await
     }
 }
 

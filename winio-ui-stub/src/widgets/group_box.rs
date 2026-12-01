@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Measurement, Point, Size};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct GroupBox {
@@ -11,8 +14,15 @@ pub struct GroupBox {
 
 #[inherit_methods(from = "self.handle")]
 impl GroupBox {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::GroupBox,
+            Some(parent_id),
+            true,
+            WidgetExtra::None,
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -30,7 +40,7 @@ impl GroupBox {
     pub fn measure(&self) -> Result<Measurement>;
 
     pub fn client_size(&self) -> Result<Size> {
-        not_impl()
+        self.handle.size()
     }
 
     pub fn text(&self) -> Result<String>;

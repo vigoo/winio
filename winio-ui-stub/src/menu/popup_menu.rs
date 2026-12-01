@@ -1,7 +1,7 @@
 use winio_handle::{AsWidget, AsWindow};
 use winio_primitive::Point;
 
-use crate::{Result, menu::MenuHandle, not_impl};
+use crate::{Result, menu::MenuHandle, registry::MenuKind};
 
 #[derive(Debug)]
 pub struct PopupMenu {
@@ -10,19 +10,27 @@ pub struct PopupMenu {
 
 impl PopupMenu {
     pub fn new() -> Result<Self> {
-        not_impl()
+        Ok(Self {
+            handle: MenuHandle::new(MenuKind::PopupMenu, None),
+        })
     }
 
-    pub fn popup_on_window(&self, _window: impl AsWindow, _pos: Point) -> Result<()> {
-        not_impl()
+    pub fn popup_on_window(&self, _window: impl AsWindow, pos: Point) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        rec.is_shown = true;
+        rec.popup_pos = Some(pos);
+        Ok(())
     }
 
-    pub fn popup_on_widget(&self, _widget: impl AsWidget, _pos: Point) -> Result<()> {
-        not_impl()
+    pub fn popup_on_widget(&self, _widget: impl AsWidget, pos: Point) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        rec.is_shown = true;
+        rec.popup_pos = Some(pos);
+        Ok(())
     }
 
     pub async fn wait_dismissed(&self) {
-        not_impl()
+        self.handle.dismissed_signal().wait().await
     }
 }
 

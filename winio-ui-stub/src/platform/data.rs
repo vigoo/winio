@@ -1,29 +1,34 @@
 use futures_util::Stream;
 use winio_primitive::{DataEntry, DataFormat};
 
-use crate::{Image, Result, not_impl, not_impl_any, not_impl_fut};
+use crate::{Image, Result};
 
-#[derive(Debug)]
-pub struct Data;
+#[derive(Debug, Default, Clone)]
+pub struct Data {
+    pub(crate) entries: Vec<DataEntry<Image>>,
+}
 
 impl Data {
     pub fn new() -> Result<Self> {
-        not_impl()
+        Ok(Self {
+            entries: Vec::new(),
+        })
     }
 
     pub fn is_empty(&self) -> bool {
-        not_impl()
+        self.entries.is_empty()
     }
 
-    pub async fn insert(&mut self, _entry: DataEntry<Image>) -> Result<()> {
-        not_impl_fut().await
+    pub async fn insert(&mut self, entry: DataEntry<Image>) -> Result<()> {
+        self.entries.push(entry);
+        Ok(())
     }
 
     pub fn formats(&self) -> Result<impl Iterator<Item = DataFormat> + '_> {
-        Ok([not_impl_any()].into_iter())
+        Ok(self.entries.iter().map(DataEntry::format))
     }
 
     pub fn into_stream(self) -> impl Stream<Item = Result<DataEntry<Image>>> + Unpin {
-        futures_util::stream::once(not_impl_fut())
+        futures_util::stream::iter(self.entries.into_iter().map(Ok))
     }
 }

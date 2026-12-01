@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{HAlign, Measurement, Point, Size};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{EditState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct Edit {
@@ -11,8 +14,15 @@ pub struct Edit {
 
 #[inherit_methods(from = "self.handle")]
 impl Edit {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::Edit,
+            Some(parent_id),
+            true,
+            WidgetExtra::Edit(EditState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -42,39 +52,87 @@ impl Edit {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn hint(&self) -> Result<String> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Edit(e) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(e.hint.clone())
     }
 
-    pub fn set_hint(&mut self, _s: impl AsRef<str>) -> Result<()> {
-        not_impl()
+    pub fn set_hint(&mut self, s: impl AsRef<str>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Edit(e) = &mut rec.extra else {
+            unreachable!();
+        };
+        e.hint = s.as_ref().to_string();
+        Ok(())
     }
 
     pub fn is_password(&self) -> Result<bool> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Edit(e) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(e.password)
     }
 
-    pub fn set_password(&mut self, _v: bool) -> Result<()> {
-        not_impl()
+    pub fn set_password(&mut self, v: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Edit(e) = &mut rec.extra else {
+            unreachable!();
+        };
+        e.password = v;
+        if v {
+            e.readonly = false;
+        }
+        Ok(())
     }
 
     pub fn halign(&self) -> Result<HAlign> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Edit(e) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(e.halign)
     }
 
-    pub fn set_halign(&mut self, _align: HAlign) -> Result<()> {
-        not_impl()
+    pub fn set_halign(&mut self, align: HAlign) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Edit(e) = &mut rec.extra else {
+            unreachable!();
+        };
+        e.halign = align;
+        Ok(())
     }
 
     pub fn is_readonly(&self) -> Result<bool> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Edit(e) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(e.readonly)
     }
 
-    pub fn set_readonly(&mut self, _v: bool) -> Result<()> {
-        not_impl()
+    pub fn set_readonly(&mut self, v: bool) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Edit(e) = &mut rec.extra else {
+            unreachable!();
+        };
+        if !e.password {
+            e.readonly = v;
+        }
+        Ok(())
     }
 
     pub async fn wait_change(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Edit(e) = &rec.extra else {
+                unreachable!();
+            };
+            e.on_change.clone()
+        };
+        sig.wait().await
     }
 }
 

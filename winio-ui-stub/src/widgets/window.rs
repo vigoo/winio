@@ -6,7 +6,10 @@ pub use winio_ui_apple_common::Vibrancy;
 #[cfg(windows)]
 pub use winio_ui_windows_common::Backdrop;
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{self, WidgetExtra, WidgetKind, WindowState},
+};
 
 #[derive(Debug)]
 pub struct Window {
@@ -16,7 +19,13 @@ pub struct Window {
 #[inherit_methods(from = "self.handle")]
 impl Window {
     pub fn new() -> Result<Self> {
-        not_impl()
+        let handle = Widget::new(
+            WidgetKind::Window,
+            None,
+            false,
+            WidgetExtra::Window(WindowState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -32,11 +41,12 @@ impl Window {
     pub fn set_size(&mut self, v: Size) -> Result<()>;
 
     pub fn client_size(&self) -> Result<Size> {
-        not_impl()
+        self.handle.size()
     }
 
     pub fn scale_factor(&self) -> Result<f64> {
-        not_impl()
+        let override_sf = self.handle.record.borrow().scale_factor_override;
+        Ok(override_sf.unwrap_or_else(|| registry::with_registry(|r| r.scale_factor)))
     }
 
     pub fn text(&self) -> Result<String>;
@@ -45,47 +55,100 @@ impl Window {
 
     #[cfg(windows)]
     pub fn set_icon_by_id(&mut self, _id: u16) -> Result<()> {
-        not_impl()
+        Ok(())
     }
 
     #[cfg(windows)]
     pub fn backdrop(&self) -> Result<Backdrop> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Window(w) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(w.backdrop)
     }
 
     #[cfg(windows)]
-    pub fn set_backdrop(&mut self, _backdrop: Backdrop) -> Result<()> {
-        not_impl()
+    pub fn set_backdrop(&mut self, backdrop: Backdrop) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Window(w) = &mut rec.extra else {
+            unreachable!();
+        };
+        w.backdrop = backdrop;
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
     pub fn vibrancy(&self) -> Result<Option<Vibrancy>> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Window(w) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(w.vibrancy)
     }
 
     #[cfg(target_os = "macos")]
-    pub fn set_vibrancy(&mut self, _v: Option<Vibrancy>) -> Result<()> {
-        not_impl()
+    pub fn set_vibrancy(&mut self, v: Option<Vibrancy>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Window(w) = &mut rec.extra else {
+            unreachable!();
+        };
+        w.vibrancy = v;
+        Ok(())
     }
 
     pub async fn wait_size(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Window(w) = &rec.extra else {
+                unreachable!();
+            };
+            w.on_size.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_move(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Window(w) = &rec.extra else {
+                unreachable!();
+            };
+            w.on_move.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_close(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Window(w) = &rec.extra else {
+                unreachable!();
+            };
+            w.on_close.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_theme_changed(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Window(w) = &rec.extra else {
+                unreachable!();
+            };
+            w.on_theme_changed.clone()
+        };
+        sig.wait().await
     }
 
     pub async fn wait_scale_factor_changed(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Window(w) = &rec.extra else {
+                unreachable!();
+            };
+            w.on_scale_factor_changed.clone()
+        };
+        sig.wait().await
     }
 }
 
@@ -99,8 +162,10 @@ pub struct View {
 
 #[inherit_methods(from = "self.handle")]
 impl View {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(WidgetKind::View, Some(parent_id), true, WidgetExtra::None);
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;

@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Measurement, Point, Size};
 
-use crate::{Image, Result, Widget, not_impl};
+use crate::{
+    Image, Result, Widget,
+    registry::{StubSignal, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct Button {
@@ -11,8 +14,19 @@ pub struct Button {
 
 #[inherit_methods(from = "self.handle")]
 impl Button {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::Button,
+            Some(parent_id),
+            true,
+            WidgetExtra::Button {
+                checked: false,
+                has_icon: false,
+                on_click: StubSignal::new(),
+            },
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -41,12 +55,24 @@ impl Button {
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
-    pub fn set_icon(&mut self, _icon: Option<&Image>) -> Result<()> {
-        not_impl()
+    pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Button { has_icon, .. } = &mut rec.extra else {
+            unreachable!();
+        };
+        *has_icon = icon.is_some();
+        Ok(())
     }
 
     pub async fn wait_click(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Button { on_click, .. } = &rec.extra else {
+                unreachable!();
+            };
+            on_click.clone()
+        };
+        sig.wait().await
     }
 }
 

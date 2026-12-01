@@ -9,21 +9,38 @@ cfg_if::cfg_if! {
             Win32(windows_sys::Win32::Foundation::HWND, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "winui")]
             WinUI(&'a winui3::Microsoft::UI::Xaml::Window),
-            #[cfg(not(any(feature = "win32", feature = "winui")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "win32", feature = "winui", feature = "stub")))]
             Dummy(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
         }
     } else if #[cfg(target_os = "macos")] {
         use objc2::rc::Retained;
 
-        type BorrowedWindowInner<'a> = &'a Retained<objc2_app_kit::NSWindow>;
+        #[derive(Clone, Copy)]
+        enum BorrowedWindowInner<'a> {
+            AppKit(&'a Retained<objc2_app_kit::NSWindow>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "android")] {
         use jni::objects::JObject;
 
-        type BorrowedWindowInner<'a> = &'a JObject<'static>;
+        #[derive(Clone, Copy)]
+        enum BorrowedWindowInner<'a> {
+            Android(&'a JObject<'static>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_os = "ios")] {
         use objc2::rc::Retained;
 
-        type BorrowedWindowInner<'a> = &'a Retained<objc2_ui_kit::UIWindow>;
+        #[derive(Clone, Copy)]
+        enum BorrowedWindowInner<'a> {
+            UIKit(&'a Retained<objc2_ui_kit::UIWindow>),
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+        }
     } else if #[cfg(target_vendor = "apple")] {
         compile_error!("Other Apple platforms (like watchOS and tvOS) are not supported yet.");
     } else {
@@ -33,7 +50,9 @@ cfg_if::cfg_if! {
             Qt(*mut core::ffi::c_void, std::marker::PhantomData<&'a ()>),
             #[cfg(feature = "gtk")]
             Gtk(&'a gtk4::Window),
-            #[cfg(not(any(feature = "qt", feature = "gtk")))]
+            #[cfg(feature = "stub")]
+            Stub(usize, std::marker::PhantomData<&'a ()>),
+            #[cfg(not(any(feature = "qt", feature = "gtk", feature = "stub")))]
             Dummy(std::convert::Infallible, std::marker::PhantomData<&'a ()>),
         }
     }
@@ -93,35 +112,47 @@ impl<'a> BorrowedWindow<'a> {
                 use winui3::Microsoft::UI::Xaml::IWindowNative;
                 Ok(window.cast::<IWindowNative>()?.WindowHandle()?)
             },
-            #[cfg(not(any(feature = "win32", feature = "winui")))]
+            #[cfg(feature = "stub")]
+            BorrowedWindowInner::Stub(..) => Err(windows_core::Error::from_hresult(
+                windows_core::HRESULT(0x80004001u32 as i32),
+            )),
+            #[cfg(not(any(feature = "win32", feature = "winui", feature = "stub")))]
             BorrowedWindowInner::Dummy(a, ..) => match *a {},
         }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "macos")]
 impl<'a> BorrowedWindow<'a> {
     /// Create from `NSWindow`.
     pub fn app_kit(window: &'a Retained<objc2_app_kit::NSWindow>) -> Self {
-        Self(window)
+        Self(BorrowedWindowInner::AppKit(window))
     }
 
     /// Get `NSWindow`.
     pub fn as_app_kit(&self) -> &'a Retained<objc2_app_kit::NSWindow> {
-        self.0
+        match self.0 {
+            BorrowedWindowInner::AppKit(window) => window,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "ios")]
 impl<'a> BorrowedWindow<'a> {
     /// Create from `UIWindow`.
     pub fn ui_kit(window: &'a Retained<objc2_ui_kit::UIWindow>) -> Self {
-        Self(window)
+        Self(BorrowedWindowInner::UIKit(window))
     }
 
     /// Get `UIWindow`.
     pub fn as_ui_kit(&self) -> &'a Retained<objc2_ui_kit::UIWindow> {
-        self.0
+        match self.0 {
+            BorrowedWindowInner::UIKit(window) => window,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 
@@ -166,6 +197,7 @@ impl<'a> BorrowedWindow<'a> {
     }
 }
 
+#[allow(unreachable_patterns)]
 #[cfg(target_os = "android")]
 impl<'a> BorrowedWindow<'a> {
     /// Create from Android `Window`
@@ -174,12 +206,33 @@ impl<'a> BorrowedWindow<'a> {
     ///
     /// j_obj must be valid `Window`.
     pub unsafe fn android(j_obj: &'a JObject<'static>) -> Self {
-        BorrowedWindow(j_obj)
+        BorrowedWindow(BorrowedWindowInner::Android(j_obj))
     }
 
     /// Get Android `Window`.
     pub fn to_android(&self) -> &'a JObject<'static> {
-        self.0
+        match self.0 {
+            BorrowedWindowInner::Android(j_obj) => j_obj,
+            _ => panic!("unsupported handle type"),
+        }
+    }
+}
+
+#[allow(unreachable_patterns)]
+#[cfg(feature = "stub")]
+impl<'a> BorrowedWindow<'a> {
+    /// Create from a headless stub window handle ID.
+    pub fn stub(id: usize) -> Self {
+        Self(BorrowedWindowInner::Stub(id, std::marker::PhantomData))
+    }
+
+    /// Get the headless stub window handle ID. Panics if the handle is not a
+    /// stub handle.
+    pub fn as_stub(&self) -> usize {
+        match self.0 {
+            BorrowedWindowInner::Stub(id, ..) => id,
+            _ => panic!("unsupported handle type"),
+        }
     }
 }
 

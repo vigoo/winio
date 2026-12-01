@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Point, Size};
 
-use crate::{Data, Result, Widget, not_impl, not_impl_fut};
+use crate::{
+    Data, Result, Widget,
+    registry::{DropAreaState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct DropArea {
@@ -11,8 +14,15 @@ pub struct DropArea {
 
 #[inherit_methods(from = "self.handle")]
 impl DropArea {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::DropArea,
+            Some(parent_id),
+            true,
+            WidgetExtra::DropArea(DropAreaState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -28,7 +38,14 @@ impl DropArea {
     pub fn set_size(&mut self, v: Size) -> Result<()>;
 
     pub async fn wait_drop(&self) -> Data {
-        not_impl_fut().await
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::DropArea(d) = &rec.extra else {
+                unreachable!();
+            };
+            d.on_drop.clone()
+        };
+        sig.wait().await
     }
 }
 

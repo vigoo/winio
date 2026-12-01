@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Font, Measurement, Point, Size};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{LinkLabelState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct LinkLabel {
@@ -11,8 +14,15 @@ pub struct LinkLabel {
 
 #[inherit_methods(from = "self.handle")]
 impl LinkLabel {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::LinkLabel,
+            Some(parent_id),
+            true,
+            WidgetExtra::LinkLabel(LinkLabelState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -42,23 +52,48 @@ impl LinkLabel {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn uri(&self) -> Result<String> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::LinkLabel(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.uri.clone())
     }
 
-    pub fn set_uri(&mut self, _s: impl AsRef<str>) -> Result<()> {
-        not_impl()
+    pub fn set_uri(&mut self, s: impl AsRef<str>) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::LinkLabel(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.uri = s.as_ref().to_string();
+        Ok(())
     }
 
     pub fn font(&self) -> Result<Font> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::LinkLabel(l) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(l.font.clone())
     }
 
-    pub fn set_font(&mut self, _font: Font) -> Result<()> {
-        not_impl()
+    pub fn set_font(&mut self, font: Font) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::LinkLabel(l) = &mut rec.extra else {
+            unreachable!();
+        };
+        l.font = font;
+        Ok(())
     }
 
     pub async fn wait_click(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::LinkLabel(l) = &rec.extra else {
+                unreachable!();
+            };
+            l.on_click.clone()
+        };
+        sig.wait().await
     }
 }
 

@@ -2,7 +2,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Measurement, Point, Size};
 
-use crate::{Result, Widget, not_impl};
+use crate::{
+    Result, Widget,
+    registry::{RangeState, WidgetExtra, WidgetKind},
+};
 
 #[derive(Debug)]
 pub struct UpDownEdit {
@@ -11,8 +14,15 @@ pub struct UpDownEdit {
 
 #[inherit_methods(from = "self.handle")]
 impl UpDownEdit {
-    pub fn new(_parent: impl AsContainer) -> Result<Self> {
-        not_impl()
+    pub fn new(parent: impl AsContainer) -> Result<Self> {
+        let parent_id = parent.as_container().as_stub();
+        let handle = Widget::new(
+            WidgetKind::UpDownEdit,
+            Some(parent_id),
+            true,
+            WidgetExtra::Range(RangeState::default()),
+        );
+        Ok(Self { handle })
     }
 
     pub fn is_visible(&self) -> Result<bool>;
@@ -38,39 +48,90 @@ impl UpDownEdit {
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn minimum(&self) -> Result<usize> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Range(r) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(r.minimum)
     }
 
-    pub fn set_minimum(&mut self, _v: usize) -> Result<()> {
-        not_impl()
+    pub fn set_minimum(&mut self, v: usize) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Range(r) = &mut rec.extra else {
+            unreachable!();
+        };
+        r.minimum = v;
+        if r.maximum < v {
+            r.maximum = v;
+        }
+        r.pos = r.pos.clamp(r.minimum, r.maximum);
+        Ok(())
     }
 
     pub fn maximum(&self) -> Result<usize> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Range(r) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(r.maximum)
     }
 
-    pub fn set_maximum(&mut self, _v: usize) -> Result<()> {
-        not_impl()
+    pub fn set_maximum(&mut self, v: usize) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Range(r) = &mut rec.extra else {
+            unreachable!();
+        };
+        r.maximum = v;
+        if r.minimum > v {
+            r.minimum = v;
+        }
+        r.pos = r.pos.clamp(r.minimum, r.maximum);
+        Ok(())
     }
 
     pub fn step(&self) -> Result<usize> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Range(r) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(r.step)
     }
 
-    pub fn set_step(&mut self, _v: usize) -> Result<()> {
-        not_impl()
+    pub fn set_step(&mut self, v: usize) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Range(r) = &mut rec.extra else {
+            unreachable!();
+        };
+        r.step = v.max(1);
+        Ok(())
     }
 
     pub fn value(&self) -> Result<usize> {
-        not_impl()
+        let rec = self.handle.record.borrow();
+        let WidgetExtra::Range(r) = &rec.extra else {
+            unreachable!();
+        };
+        Ok(r.pos)
     }
 
-    pub fn set_value(&mut self, _v: usize) -> Result<()> {
-        not_impl()
+    pub fn set_value(&mut self, v: usize) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Range(r) = &mut rec.extra else {
+            unreachable!();
+        };
+        r.pos = v.clamp(r.minimum, r.maximum);
+        Ok(())
     }
 
     pub async fn wait_change(&self) {
-        not_impl()
+        let sig = {
+            let rec = self.handle.record.borrow();
+            let WidgetExtra::Range(r) = &rec.extra else {
+                unreachable!();
+            };
+            r.on_change.clone()
+        };
+        sig.wait().await
     }
 }
 

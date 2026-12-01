@@ -1,71 +1,76 @@
 use image::DynamicImage;
 use winio_primitive::BitmapSize;
 
-use crate::{DrawingContext, DrawingImage, Error, Result, not_impl};
+use crate::{DrawingContext, DrawingImage, Error, Result};
 
 #[derive(Debug, Clone)]
-pub struct Image;
+pub struct Image {
+    pub(crate) inner: DynamicImage,
+}
 
 impl Image {
     pub fn size(&self) -> Result<BitmapSize> {
-        not_impl()
+        Ok(BitmapSize::new(
+            self.inner.width() as usize,
+            self.inner.height() as usize,
+        ))
     }
 
     pub fn try_to_drawing(&self, _context: &DrawingContext) -> Result<DrawingImage> {
-        not_impl()
+        Ok(DrawingImage {
+            inner: self.inner.clone(),
+        })
     }
 }
 
-#[allow(clippy::infallible_try_from)]
 impl TryFrom<DynamicImage> for Image {
     type Error = Error;
 
-    fn try_from(_value: DynamicImage) -> Result<Self> {
-        not_impl()
+    fn try_from(value: DynamicImage) -> Result<Self> {
+        Ok(Self { inner: value })
     }
 }
 
-#[allow(clippy::infallible_try_from)]
 impl TryFrom<&DynamicImage> for Image {
     type Error = Error;
 
-    fn try_from(_value: &DynamicImage) -> Result<Self> {
-        not_impl()
+    fn try_from(value: &DynamicImage) -> Result<Self> {
+        Ok(Self {
+            inner: value.clone(),
+        })
     }
 }
 
-#[allow(clippy::infallible_try_from)]
 impl TryFrom<&DrawingImage> for Image {
     type Error = Error;
 
-    fn try_from(_value: &DrawingImage) -> Result<Self> {
-        not_impl()
+    fn try_from(value: &DrawingImage) -> Result<Self> {
+        Ok(Self {
+            inner: value.inner.clone(),
+        })
     }
 }
 
-#[allow(clippy::infallible_try_from)]
 impl TryFrom<DrawingImage> for Image {
     type Error = Error;
 
-    fn try_from(_value: DrawingImage) -> Result<Self> {
-        not_impl()
+    fn try_from(value: DrawingImage) -> Result<Self> {
+        Ok(Self { inner: value.inner })
     }
 }
 
-#[allow(clippy::infallible_try_from)]
 impl TryFrom<&DrawingImage> for DynamicImage {
     type Error = Error;
 
-    fn try_from(_value: &DrawingImage) -> Result<Self> {
-        not_impl()
+    fn try_from(value: &DrawingImage) -> Result<Self> {
+        Ok(value.inner.clone())
     }
 }
 
-#[allow(clippy::infallible_try_from)]
 impl TryFrom<DrawingImage> for DynamicImage {
     type Error = Error;
 
-    fn try_from(_value: DrawingImage) -> Result<Self> {
-        not_impl()
+    fn try_from(value: DrawingImage) -> Result<Self> {
+        Ok(value.inner)
     }
 }

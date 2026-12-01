@@ -1,9 +1,9 @@
 [package]
 name = "winio-ui-stub"
 version = "0.2.0-beta.4"
-description = "Stub backend for winio — used when no real backend is selected."
+description = "Interactive headless stub backend for winio — used when no real backend is selected or for automated UI testing."
 categories = ["asynchronous", "gui"]
-keywords = ["async", "gui", "stub"]
+keywords = ["async", "gui", "stub", "testing"]
 edition = { workspace = true }
 readme = { workspace = true }
 license = { workspace = true }
@@ -11,9 +11,9 @@ repository = { workspace = true }
 
 [dependencies]
 winio-primitive = { workspace = true }
-winio-handle = { workspace = true }
+winio-handle = { workspace = true, features = ["stub"] }
 
-compio = { workspace = true, default-features = false, optional = true }
+compio = { workspace = true, default-features = false, features = ["runtime", "time"] }
 
 cookie = { workspace = true, optional = true }
 futures-util = { workspace = true }
@@ -33,5 +33,5 @@ default = []
 media = []
 webview = ["dep:cookie"]
 wgpu = ["dep:wgpu"]
-compio-compat = ["compio/runtime", "compio/compat"]
+compio-compat = ["compio/compat"]
 accessibility = ["dep:accesskit"]

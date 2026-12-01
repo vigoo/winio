@@ -75,7 +75,7 @@ qt = ["dep:winio-ui-qt"]
 app-kit = ["dep:winio-ui-app-kit"]
 ui-kit = ["dep:winio-ui-ui-kit"]
 android = []
-stub = []
+stub = ["winio-handle/stub"]
 enable_log = ["compio/enable_log", "compio-log/enable_log"]
 
 media = [
