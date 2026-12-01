@@ -5,7 +5,7 @@
 #![cfg_attr(feature = "once_cell_try", feature(once_cell_try))]
 #![cfg(windows)]
 
-pub use winio_ui_windows_common::{Error, Result, Timer};
+pub use winio_ui_windows_common::{Error, Result, Timer, is_device_lost};
 
 mod runtime;
 pub use runtime::*;

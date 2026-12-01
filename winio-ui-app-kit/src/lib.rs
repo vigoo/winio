@@ -7,7 +7,7 @@ pub(crate) use winio_pollable::GlobalRuntime;
 pub(crate) use winio_ui_apple_common::*;
 pub use winio_ui_apple_common::{
     Brush, DrawingContext, DrawingImage, DrawingPath, DrawingPathBuilder, Error, Pen, Result,
-    Timer, Vibrancy,
+    Timer, Vibrancy, is_device_lost,
 };
 
 mod runtime;

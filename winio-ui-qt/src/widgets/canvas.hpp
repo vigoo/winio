@@ -125,6 +125,11 @@ void painter_draw_text(QPainter &p, QRectF rect, rust::Str text);
 
 void painter_set_transform(QPainter &p, WTransform const &t);
 WTransform painter_get_transform(QPainter const &p);
+void painter_clear(QPainter &p, QColor const &color, double width,
+                   double height);
+void painter_push_clip(QPainter &p, QRectF const &rect);
+void painter_pop_clip(QPainter &p);
+void painter_set_smooth_pixmap_transform(QPainter &p, bool enabled);
 
 void color_transparent(QColor &c) noexcept;
 bool color_accent(QColor &c);

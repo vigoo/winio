@@ -1,8 +1,9 @@
 use std::{
     borrow::Cow,
+    ffi::c_void,
     fmt::{self, Debug},
-    mem,
-    ptr::{null, null_mut},
+    io, mem,
+    ptr::{NonNull, null, null_mut},
     rc::Rc,
 };
 
@@ -14,8 +15,9 @@ use objc2_core_foundation::{
 };
 use objc2_core_graphics::{
     CGAffineTransformIsIdentity, CGAffineTransformMake, CGBitmapContextCreate,
-    CGBitmapContextCreateImage, CGColor, CGColorSpace, CGContext, CGGradient,
-    CGGradientDrawingOptions, CGImage, CGImageAlphaInfo, CGMutablePath, CGPath, kCGColorWhite,
+    CGBitmapContextCreateImage, CGBitmapInfo, CGBlendMode, CGColor, CGColorRenderingIntent,
+    CGColorSpace, CGContext, CGDataProvider, CGGradient, CGGradientDrawingOptions, CGImage,
+    CGImageAlphaInfo, CGInterpolationQuality, CGMutablePath, CGPath, kCGColorWhite,
 };
 use objc2_core_text::{
     CTFont, CTFontDescriptor, CTFontSymbolicTraits, CTFramesetter, kCTFontAttributeName,
@@ -23,8 +25,9 @@ use objc2_core_text::{
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, Color, Font, GradientStop, LinearGradientBrush, Point,
-    RadialGradientBrush, Rect, RelativePoint, Size, SolidColorBrush, Transform,
+    BitmapRect, BitmapSize, BrushPen, Color, DrawingImageOptions, Font, GradientStop,
+    InterpolationMode, LinearGradientBrush, Point, RadialGradientBrush, Rect, RelativePoint, Size,
+    SolidColorBrush, Transform,
 };
 
 use crate::{CanvasState, Error, Result, TollFreeBridge};
@@ -89,6 +92,8 @@ pub fn transform_cgpoint(s: Size, p: NSPoint) -> Point {
 pub struct DrawActionContext<'a> {
     pub context: &'a CGContext,
     pub transform: Option<CGAffineTransform>,
+    pub clips: Vec<(NSRect, Option<CGAffineTransform>)>,
+    pub interpolation: InterpolationMode,
     pub factor: f64,
 }
 
@@ -98,6 +103,10 @@ pub trait DrawAction: Debug {
         let _ = width;
     }
 
+    fn ignores_transform(&self) -> bool {
+        false
+    }
+
     fn draw(&self, ctx: &mut DrawActionContext);
 }
 
@@ -105,12 +114,33 @@ pub(crate) fn draw_rect(actions: &[Box<dyn DrawAction>], context: &CGContext, fa
     let mut ctx = DrawActionContext {
         context,
         transform: None,
+        clips: Vec::new(),
+        interpolation: InterpolationMode::Linear,
         factor,
     };
     for action in actions {
         CGContext::save_g_state(Some(ctx.context));
-        if let Some(transform) = &ctx.transform {
-            CGContext::concat_ctm(Some(ctx.context), *transform);
+        for (clip_rect, clip_transform) in &ctx.clips {
+            if clip_rect.size.width <= 0.0 || clip_rect.size.height <= 0.0 {
+                CGContext::clip_to_rect(Some(ctx.context), NSRect::ZERO);
+            } else if let Some(t) = clip_transform {
+                let path = unsafe { CGPath::with_rect(*clip_rect, t) };
+                CGContext::add_path(Some(ctx.context), Some(&path));
+                CGContext::clip(Some(ctx.context));
+            } else {
+                CGContext::clip_to_rect(Some(ctx.context), *clip_rect);
+            }
+        }
+        let quality = match ctx.interpolation {
+            InterpolationMode::NearestNeighbor => CGInterpolationQuality::None,
+            InterpolationMode::Linear => CGInterpolationQuality::Default,
+            InterpolationMode::HighQuality => CGInterpolationQuality::High,
+        };
+        CGContext::set_interpolation_quality(Some(ctx.context), quality);
+        if !action.ignores_transform() {
+            if let Some(transform) = &ctx.transform {
+                CGContext::concat_ctm(Some(ctx.context), *transform);
+            }
         }
         action.draw(&mut ctx);
         CGContext::restore_g_state(Some(ctx.context));
@@ -307,6 +337,55 @@ impl DrawAction for DrawActionTransform {
         } else {
             ctx.transform = Some(self.transform);
         }
+    }
+}
+
+#[derive(Debug)]
+struct DrawActionClear {
+    color: CFRetained<CGColor>,
+    rect: NSRect,
+}
+
+impl DrawAction for DrawActionClear {
+    fn ignores_transform(&self) -> bool {
+        true
+    }
+
+    fn draw(&self, ctx: &mut DrawActionContext) {
+        CGContext::set_blend_mode(Some(ctx.context), CGBlendMode::Copy);
+        CGContext::set_fill_color_with_color(Some(ctx.context), Some(&self.color));
+        CGContext::fill_rect(Some(ctx.context), self.rect);
+    }
+}
+
+#[derive(Debug)]
+struct DrawActionPushClip {
+    rect: NSRect,
+}
+
+impl DrawAction for DrawActionPushClip {
+    fn draw(&self, ctx: &mut DrawActionContext) {
+        ctx.clips.push((self.rect, ctx.transform));
+    }
+}
+
+#[derive(Debug)]
+struct DrawActionPopClip;
+
+impl DrawAction for DrawActionPopClip {
+    fn draw(&self, ctx: &mut DrawActionContext) {
+        ctx.clips.pop();
+    }
+}
+
+#[derive(Debug)]
+struct DrawActionInterpolation {
+    mode: InterpolationMode,
+}
+
+impl DrawAction for DrawActionInterpolation {
+    fn draw(&self, ctx: &mut DrawActionContext) {
+        ctx.interpolation = self.mode;
     }
 }
 
@@ -610,7 +689,7 @@ impl<B: Brush> Pen for BrushPen<B> {
 pub struct DrawingImage {
     image: CFRetained<CGImage>,
     size: BitmapSize,
-    data: Rc<Vec<u8>>,
+    data: Option<Rc<Vec<u8>>>,
 }
 
 impl fmt::Debug for DrawingImage {
@@ -618,6 +697,54 @@ impl fmt::Debug for DrawingImage {
         f.debug_struct("DrawingImage")
             .field("size", &self.size)
             .finish_non_exhaustive()
+    }
+}
+
+unsafe extern "C-unwind" fn release_boxed_pixels(
+    info: *mut c_void,
+    _data: NonNull<c_void>,
+    size: usize,
+) {
+    if !info.is_null() {
+        let _ =
+            unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(info.cast::<u8>(), size)) };
+    }
+}
+
+/// Build a `CGImage` directly from owned premultiplied RGBA8 pixels without
+/// retaining a separate Rust copy.
+fn cgimage_from_owned_premultiplied_rgba8(
+    data: Vec<u8>,
+    width: usize,
+    height: usize,
+) -> Result<CFRetained<CGImage>> {
+    let bytes_per_row = width.checked_mul(4).ok_or(Error::NullPointer)?;
+    let boxed: Box<[u8]> = data.into_boxed_slice();
+    let len = boxed.len();
+    let ptr = Box::into_raw(boxed) as *mut u8;
+    let Some(provider) = (unsafe {
+        CGDataProvider::with_data(ptr.cast(), ptr.cast(), len, Some(release_boxed_pixels))
+    }) else {
+        let _ = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+        return Err(Error::NullPointer);
+    };
+    let space = CGColorSpace::new_device_rgb().ok_or(Error::NullPointer)?;
+    let bitmap_info = CGBitmapInfo(CGImageAlphaInfo::PremultipliedLast.0);
+    unsafe {
+        CGImage::new(
+            width,
+            height,
+            8,
+            32,
+            bytes_per_row,
+            Some(&space),
+            bitmap_info,
+            Some(&provider),
+            null(),
+            true,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+        .ok_or(Error::NullPointer)
     }
 }
 
@@ -677,13 +804,26 @@ impl DrawingImage {
         Ok(Self {
             image,
             size,
-            data: Rc::new(data),
+            data: Some(Rc::new(data)),
         })
     }
 
     pub fn from_image(image: Cow<'_, DynamicImage>) -> Result<Self> {
+        Self::from_image_with_options(image, DrawingImageOptions::default())
+    }
+
+    pub fn from_image_with_options(
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<Self> {
         let width = image.width();
         let height = image.height();
+        if width == 0 || height == 0 {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "image dimensions must be non-zero",
+            )));
+        }
         let size = BitmapSize::new(width as usize, height as usize);
         let mut data = match image {
             Cow::Owned(DynamicImage::ImageRgba8(image)) => image.into_raw(),
@@ -692,20 +832,74 @@ impl DrawingImage {
             Cow::Borrowed(image) => image.to_rgba8().into_raw(),
         };
         premultiply_rgba8(&mut data);
-        let context = create_context(&mut data, width as _, height as _)?;
-        let image = CGBitmapContextCreateImage(Some(&context)).ok_or(Error::NullPointer)?;
-        Ok(Self {
-            image,
-            size,
-            data: Rc::new(data),
-        })
+        if options.retain_cpu_copy {
+            let context = create_context(&mut data, width as _, height as _)?;
+            let image = CGBitmapContextCreateImage(Some(&context)).ok_or(Error::NullPointer)?;
+            Ok(Self {
+                image,
+                size,
+                data: Some(Rc::new(data)),
+            })
+        } else {
+            let image = cgimage_from_owned_premultiplied_rgba8(data, width as _, height as _)?;
+            Ok(Self {
+                image,
+                size,
+                data: None,
+            })
+        }
+    }
+
+    pub fn from_rgba_bytes(
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<Self> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| {
+                Error::Io(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "image dimensions overflow",
+                ))
+            })?;
+        if width == 0 || height == 0 || pixels.len() < expected {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid RGBA image dimensions or buffer length",
+            )));
+        }
+        let size = BitmapSize::new(width as usize, height as usize);
+        let mut data = pixels[..expected].to_vec();
+        premultiply_rgba8(&mut data);
+        if options.retain_cpu_copy {
+            let context = create_context(&mut data, width as _, height as _)?;
+            let image = CGBitmapContextCreateImage(Some(&context)).ok_or(Error::NullPointer)?;
+            Ok(Self {
+                image,
+                size,
+                data: Some(Rc::new(data)),
+            })
+        } else {
+            let image = cgimage_from_owned_premultiplied_rgba8(data, width as _, height as _)?;
+            Ok(Self {
+                image,
+                size,
+                data: None,
+            })
+        }
     }
 
     /// Get the drawing context, which draws into a private copy of the image.
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
+        let Some(ref stored) = self.data else {
+            return Err(Error::NotSupported);
+        };
         let width = self.size.width;
         let height = self.size.height;
-        let mut data = self.data.as_ref().clone();
+        let mut data = stored.as_ref().clone();
         let context = create_context(&mut data, width, height)?;
         Ok(DrawingContext::new_image(
             Size::new(width as f64, height as f64),
@@ -724,9 +918,12 @@ impl DrawingImage {
     }
 
     fn to_dynamic_image(&self) -> Result<DynamicImage> {
+        let Some(ref stored) = self.data else {
+            return Err(Error::NotSupported);
+        };
         let width = self.size.width;
         let height = self.size.height;
-        let mut data = self.data.as_ref().clone();
+        let mut data = stored.as_ref().clone();
         unpremultiply_rgba8(&mut data);
         Ok(DynamicImage::ImageRgba8(
             RgbaImage::from_raw(width as u32, height as u32, data).expect("invalid image buffer"),
@@ -839,6 +1036,8 @@ pub struct DrawingContext<'a> {
     size: Size,
     actions: Vec<Box<dyn DrawAction>>,
     transform: Transform,
+    interpolation_mode: InterpolationMode,
+    clip_depth: usize,
     ended: bool,
     target: Target<'a>,
 }
@@ -858,6 +1057,8 @@ impl<'a> DrawingContext<'a> {
             size,
             actions,
             transform: Transform::identity(),
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             ended: false,
             target: Target::Canvas(owner),
         }
@@ -873,6 +1074,8 @@ impl<'a> DrawingContext<'a> {
             size,
             actions: Vec::new(),
             transform: Transform::identity(),
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             ended: false,
             target: Target::Image {
                 image,
@@ -904,7 +1107,7 @@ impl<'a> DrawingContext<'a> {
                     CGBitmapContextCreateImage(Some(&*context)).ok_or(Error::NullPointer)?;
                 // The image may share the bitmap data with the context, so keep
                 // it alive in the image.
-                image.data = Rc::new(mem::take(data));
+                image.data = Some(Rc::new(mem::take(data)));
                 Ok(())
             }
         }
@@ -930,6 +1133,45 @@ impl<'a> DrawingContext<'a> {
 
     pub fn transform(&self) -> Result<Transform> {
         Ok(self.transform)
+    }
+
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        let rect = to_cgrect(Rect::from_size(self.size));
+        self.actions.push(Box::new(DrawActionClear {
+            color: to_cgcolor(color),
+            rect,
+        }));
+        Ok(())
+    }
+
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        let rect = Rect::new(
+            rect.origin,
+            Size::new(rect.size.width.max(0.0), rect.size.height.max(0.0)),
+        );
+        self.actions.push(Box::new(DrawActionPushClip {
+            rect: transform_rect(self.size, rect),
+        }));
+        self.clip_depth += 1;
+        Ok(())
+    }
+
+    pub fn pop_clip(&mut self) -> Result<()> {
+        if self.clip_depth > 0 {
+            self.actions.push(Box::new(DrawActionPopClip));
+            self.clip_depth -= 1;
+        }
+        Ok(())
+    }
+
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        self.interpolation_mode
+    }
+
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        self.interpolation_mode = mode;
+        self.actions
+            .push(Box::new(DrawActionInterpolation { mode }));
     }
 
     fn draw(&mut self, pen: impl Pen, path: CFRetained<CGPath>) -> Result<()> {
@@ -1026,7 +1268,25 @@ impl<'a> DrawingContext<'a> {
     }
 
     pub fn create_image(&self, image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
-        DrawingImage::from_image(image)
+        self.create_image_with_options(image, DrawingImageOptions::default())
+    }
+
+    pub fn create_image_with_options(
+        &self,
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_image_with_options(image, options)
+    }
+
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_rgba_bytes(width, height, pixels, options)
     }
 
     pub fn draw_image(

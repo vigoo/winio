@@ -4,9 +4,10 @@ use image::DynamicImage;
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, CursorShape, Font, KeyEvent, LinearGradientBrush,
-    Measurement, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, RadialGradientBrush, Rect,
-    RelativePoint, Size, SolidColorBrush, Transform,
+    BitmapRect, BitmapSize, BrushPen, Color, CursorShape, DrawingImageOptions, Font,
+    InterpolationMode, KeyEvent, LinearGradientBrush, Measurement, MouseEvent, MouseMoveEvent,
+    MouseWheelEvent, Point, RadialGradientBrush, Rect, RelativePoint, Size, SolidColorBrush,
+    Transform,
 };
 
 use crate::{Result, Widget, not_impl};
@@ -150,6 +151,26 @@ impl DrawingContext<'_> {
         not_impl()
     }
 
+    pub fn clear(&mut self, _color: Color) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn push_clip(&mut self, _rect: Rect) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn pop_clip(&mut self) -> Result<()> {
+        not_impl()
+    }
+
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        not_impl()
+    }
+
+    pub fn set_interpolation_mode(&mut self, _mode: InterpolationMode) {
+        not_impl()
+    }
+
     pub fn draw_path(&mut self, _pen: impl Pen, _path: &DrawingPath) -> Result<()> {
         not_impl()
     }
@@ -220,6 +241,24 @@ impl DrawingContext<'_> {
     }
 
     pub fn create_image(&self, _image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
+        not_impl()
+    }
+
+    pub fn create_image_with_options(
+        &self,
+        _image: Cow<'_, DynamicImage>,
+        _options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        not_impl()
+    }
+
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        _width: u32,
+        _height: u32,
+        _pixels: &[u8],
+        _options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
         not_impl()
     }
 

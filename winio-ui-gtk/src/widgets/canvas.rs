@@ -2,6 +2,7 @@ use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
     f64::consts::{FRAC_PI_2, PI},
+    io,
     mem::size_of,
     rc::Rc,
 };
@@ -11,8 +12,8 @@ use gtk4::{
     EventControllerFocus, EventControllerMotion, EventControllerScroll, EventControllerScrollFlags,
     GestureClick,
     cairo::{
-        Content, Context, Format, ImageSurface, LinearGradient, Matrix, RadialGradient,
-        RecordingSurface,
+        Content, Context, Filter, Format, ImageSurface, LinearGradient, Matrix, Operator,
+        RadialGradient, RecordingSurface,
     },
     gdk::{
         ScrollUnit, Texture,
@@ -30,10 +31,10 @@ use pangocairo::functions::show_layout;
 use winio_callback::Callback;
 use winio_handle::AsContainer;
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, CursorShape, Font, KeyEvent, LinearGradientBrush,
-    MouseButton, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, RadialGradientBrush, Rect,
-    RectBox, RelativePoint, RelativeToLogical, Size, SolidColorBrush, Transform, Vector,
-    WheelDeltaMode, collect_strided,
+    BitmapRect, BitmapSize, BrushPen, Color, CursorShape, DrawingImageOptions, Font,
+    InterpolationMode, KeyEvent, LinearGradientBrush, MouseButton, MouseEvent, MouseMoveEvent,
+    MouseWheelEvent, Point, RadialGradientBrush, Rect, RectBox, RelativePoint, RelativeToLogical,
+    Size, SolidColorBrush, Transform, Vector, WheelDeltaMode, collect_strided,
 };
 
 use crate::{
@@ -409,6 +410,8 @@ impl Canvas {
             surface: Some(surface),
             ctx,
             pango,
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             target: ContextTarget::Canvas(self),
         })
     }
@@ -468,6 +471,8 @@ pub struct DrawingContext<'a> {
     surface: Option<RecordingSurface>,
     ctx: Context,
     pango: PangoContext,
+    interpolation_mode: InterpolationMode,
+    clip_depth: usize,
     target: ContextTarget<'a>,
 }
 
@@ -521,6 +526,50 @@ impl DrawingContext<'_> {
             m.x0(),
             m.y0(),
         ))
+    }
+
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        self.ctx.save()?;
+        self.ctx.identity_matrix();
+        self.ctx.set_operator(Operator::Source);
+        self.ctx.set_source_rgba(
+            color.r as f64 / 255.0,
+            color.g as f64 / 255.0,
+            color.b as f64 / 255.0,
+            color.a as f64 / 255.0,
+        );
+        self.ctx.paint()?;
+        self.ctx.restore()?;
+        Ok(())
+    }
+
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        let w = rect.size.width.max(0.0);
+        let h = rect.size.height.max(0.0);
+        self.ctx.save()?;
+        self.ctx.new_path();
+        self.ctx.rectangle(rect.origin.x, rect.origin.y, w, h);
+        self.ctx.clip();
+        self.clip_depth += 1;
+        Ok(())
+    }
+
+    pub fn pop_clip(&mut self) -> Result<()> {
+        if self.clip_depth > 0 {
+            let matrix = self.ctx.matrix();
+            self.ctx.restore()?;
+            self.ctx.set_matrix(matrix);
+            self.clip_depth -= 1;
+        }
+        Ok(())
+    }
+
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        self.interpolation_mode
+    }
+
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        self.interpolation_mode = mode;
     }
 
     #[inline]
@@ -731,7 +780,25 @@ impl DrawingContext<'_> {
     }
 
     pub fn create_image(&self, image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
-        DrawingImage::from_image(image)
+        self.create_image_with_options(image, DrawingImageOptions::default())
+    }
+
+    pub fn create_image_with_options(
+        &self,
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_image_with_options(image, options)
+    }
+
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_rgba_bytes(width, height, pixels, options)
     }
 
     pub fn draw_image(
@@ -762,6 +829,12 @@ impl DrawingContext<'_> {
         self.ctx.scale(scalex, scaley);
         self.ctx
             .set_source_surface(&image.0, -(clip.origin.x as f64), -(clip.origin.y as f64))?;
+        let filter = match self.interpolation_mode {
+            InterpolationMode::NearestNeighbor => Filter::Nearest,
+            InterpolationMode::Linear => Filter::Bilinear,
+            InterpolationMode::HighQuality => Filter::Best,
+        };
+        self.ctx.source().set_filter(filter);
         self.ctx.paint()?;
         self.ctx.restore()?;
         Ok(())
@@ -778,6 +851,10 @@ impl DrawingContext<'_> {
 
 impl Drop for DrawingContext<'_> {
     fn drop(&mut self) {
+        while self.clip_depth > 0 {
+            let _ = self.ctx.restore();
+            self.clip_depth -= 1;
+        }
         if let ContextTarget::Canvas(canvas) = &mut self.target {
             *canvas.surface.borrow_mut() =
                 self.surface.take().expect("DrawingContext dropped twice");
@@ -950,15 +1027,72 @@ impl DrawingImage {
         Ok(Self(surface))
     }
 
-    fn from_image(image: Cow<'_, DynamicImage>) -> Result<Self> {
+    fn from_image_with_options(
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<Self> {
         let width = image.width();
         let height = image.height();
+        if width == 0 || height == 0 {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "image dimensions must be non-zero",
+            )));
+        }
+        // Use Cairo's native 32-bit ARgb32 fast path for 8-bit images and
+        // whenever `retain_cpu_copy` is false (4x smaller than RGBA128F).
+        let use_argb32 = !options.retain_cpu_copy
+            || matches!(
+                image.as_ref(),
+                DynamicImage::ImageRgba8(_)
+                    | DynamicImage::ImageRgb8(_)
+                    | DynamicImage::ImageLuma8(_)
+                    | DynamicImage::ImageLumaA8(_)
+            );
+        if use_argb32 {
+            let buffer = match image {
+                Cow::Owned(DynamicImage::ImageRgba8(img)) => {
+                    let mut raw = img.into_raw();
+                    rgba8_to_cairo_argb32(&mut raw);
+                    raw
+                }
+                Cow::Borrowed(DynamicImage::ImageRgba8(img)) => {
+                    let mut raw = img.as_raw().clone();
+                    rgba8_to_cairo_argb32(&mut raw);
+                    raw
+                }
+                Cow::Owned(DynamicImage::ImageRgb8(img)) => rgb8_to_cairo_argb32(img.as_raw()),
+                Cow::Borrowed(DynamicImage::ImageRgb8(img)) => rgb8_to_cairo_argb32(img.as_raw()),
+                Cow::Owned(img) => {
+                    let mut raw = img.into_rgba8().into_raw();
+                    rgba8_to_cairo_argb32(&mut raw);
+                    raw
+                }
+                Cow::Borrowed(img) => {
+                    let mut raw = img.to_rgba8().into_raw();
+                    rgba8_to_cairo_argb32(&mut raw);
+                    raw
+                }
+            };
+            let stride = Format::ARgb32.stride_for_width(width)?;
+            let buffer =
+                pack_rows_for_stride(buffer, width as usize * 4, height as usize, stride as usize);
+            let surface = ImageSurface::create_for_data(
+                buffer,
+                Format::ARgb32,
+                width as _,
+                height as _,
+                stride as _,
+            )?;
+            return Ok(Self(surface));
+        }
+
         let (format, buffer): (Format, F32Buffer) = match image {
             Cow::Owned(image) => match image {
                 DynamicImage::ImageRgb32F(image) => {
                     (CAIRO_FORMAT_RGB96F, F32Buffer(image.into_raw()))
                 }
-                DynamicImage::ImageRgb8(_) | DynamicImage::ImageRgb16(_) => (
+                DynamicImage::ImageRgb16(_) => (
                     CAIRO_FORMAT_RGB96F,
                     F32Buffer(image.into_rgb32f().into_raw()),
                 ),
@@ -971,10 +1105,7 @@ impl DrawingImage {
                 ),
             },
             Cow::Borrowed(image) => match image {
-                DynamicImage::ImageRgb32F(_) => {
-                    (CAIRO_FORMAT_RGB96F, F32Buffer(image.to_rgb32f().into_raw()))
-                }
-                DynamicImage::ImageRgb8(_) | DynamicImage::ImageRgb16(_) => {
+                DynamicImage::ImageRgb32F(_) | DynamicImage::ImageRgb16(_) => {
                     (CAIRO_FORMAT_RGB96F, F32Buffer(image.to_rgb32f().into_raw()))
                 }
                 DynamicImage::ImageRgba32F(_) => (
@@ -993,6 +1124,42 @@ impl DrawingImage {
         Ok(Self(surface))
     }
 
+    fn from_rgba_bytes(
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        _options: DrawingImageOptions,
+    ) -> Result<Self> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| {
+                Error::Io(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "image dimensions overflow",
+                ))
+            })?;
+        if width == 0 || height == 0 || pixels.len() < expected {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid RGBA image dimensions or buffer length",
+            )));
+        }
+        let mut buffer = pixels[..expected].to_vec();
+        rgba8_to_cairo_argb32(&mut buffer);
+        let stride = Format::ARgb32.stride_for_width(width)?;
+        let buffer =
+            pack_rows_for_stride(buffer, width as usize * 4, height as usize, stride as usize);
+        let surface = ImageSurface::create_for_data(
+            buffer,
+            Format::ARgb32,
+            width as _,
+            height as _,
+            stride as _,
+        )?;
+        Ok(Self(surface))
+    }
+
     pub(crate) fn from_texture(texture: &Texture) -> Result<Self> {
         let mut surface = ImageSurface::create(Format::ARgb32, texture.width(), texture.height())?;
         let stride = surface.stride() as usize;
@@ -1006,6 +1173,8 @@ impl DrawingImage {
             surface: None,
             ctx,
             pango: PangoContext::new(),
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             target: ContextTarget::Image(self),
         })
     }
@@ -1019,15 +1188,7 @@ impl DrawingImage {
             Format::ARgb32 => {
                 let mut pixels =
                     collect_strided::<u8>(data, stride, width as usize * 4, height as usize);
-                for pixel in pixels.as_chunks_mut::<4>().0 {
-                    let a = pixel[0] as u16;
-                    if a != 0 && a != 255 {
-                        pixel[0] = ((pixel[1] as u16 * 255 + a / 2) / a).min(255) as u8;
-                        pixel[1] = ((pixel[2] as u16 * 255 + a / 2) / a).min(255) as u8;
-                        pixel[2] = ((pixel[3] as u16 * 255 + a / 2) / a).min(255) as u8;
-                        pixel[3] = a as u8;
-                    }
-                }
+                cairo_argb32_to_rgba8(&mut pixels);
                 Ok(DynamicImage::ImageRgba8(
                     ImageBuffer::from_raw(width, height, pixels).expect("invalid image buffer"),
                 ))
@@ -1121,6 +1282,86 @@ fn premultiplied(mut pixels: Vec<f32>) -> F32Buffer {
     F32Buffer(pixels)
 }
 
+/// Repack tightly packed rows into `stride`-byte rows when Cairo's required
+/// stride exceeds `row_bytes` (zero-cost no-op in the common aligned case).
+fn pack_rows_for_stride(
+    buffer: Vec<u8>,
+    row_bytes: usize,
+    height: usize,
+    stride: usize,
+) -> Vec<u8> {
+    if stride == row_bytes {
+        return buffer;
+    }
+    let mut padded = vec![0u8; stride * height];
+    for y in 0..height {
+        let src_start = y * row_bytes;
+        let dst_start = y * stride;
+        padded[dst_start..dst_start + row_bytes]
+            .copy_from_slice(&buffer[src_start..src_start + row_bytes]);
+    }
+    padded
+}
+
+/// Convert straight-alpha RGBA8 pixels in place into native-endian Cairo
+/// `Format::ARgb32` (`0xAARRGGBB` premultiplied).
+fn rgba8_to_cairo_argb32(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let [r, g, b, a] = *pixel;
+        let word = if a == 0 {
+            0u32
+        } else if a == 255 {
+            (0xFFu32 << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
+        } else {
+            let alpha = a as u16;
+            let pr = ((r as u16 * alpha + 127) / 255) as u32;
+            let pg = ((g as u16 * alpha + 127) / 255) as u32;
+            let pb = ((b as u16 * alpha + 127) / 255) as u32;
+            ((a as u32) << 24) | (pr << 16) | (pg << 8) | pb
+        };
+        pixel.copy_from_slice(&word.to_ne_bytes());
+    }
+}
+
+/// Convert packed RGB8 pixels into native-endian Cairo `Format::ARgb32`.
+fn rgb8_to_cairo_argb32(pixels: &[u8]) -> Vec<u8> {
+    let mut out = vec![0u8; (pixels.len() / 3) * 4];
+    for (src, dst) in pixels
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<4>().0.iter_mut())
+    {
+        let [r, g, b] = *src;
+        let word = (0xFFu32 << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+        dst.copy_from_slice(&word.to_ne_bytes());
+    }
+    out
+}
+
+/// Convert native-endian Cairo `Format::ARgb32` pixels in place into
+/// straight-alpha RGBA8.
+fn cairo_argb32_to_rgba8(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        let word = u32::from_ne_bytes(*pixel);
+        let a = ((word >> 24) & 0xFF) as u8;
+        let pr = ((word >> 16) & 0xFF) as u8;
+        let pg = ((word >> 8) & 0xFF) as u8;
+        let pb = (word & 0xFF) as u8;
+        if a == 0 {
+            *pixel = [0, 0, 0, 0];
+        } else if a == 255 {
+            *pixel = [pr, pg, pb, 255];
+        } else {
+            let alpha = a as u16;
+            pixel[0] = ((pr as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+            pixel[1] = ((pg as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+            pixel[2] = ((pb as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+            pixel[3] = a;
+        }
+    }
+}
+
 impl TryFrom<&DrawingImage> for Image {
     type Error = Error;
 
@@ -1150,5 +1391,103 @@ impl TryFrom<DrawingImage> for DynamicImage {
 
     fn try_from(value: DrawingImage) -> Result<Self> {
         value.to_dynamic_image()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cairo_argb32_roundtrip_is_endian_safe() {
+        let original = vec![
+            0xFF, 0x20, 0x40, 0xFF, // opaque
+            0x00, 0x00, 0x00, 0x00, // transparent
+            0x80, 0x40, 0xC0, 0x80, // semi-transparent
+        ];
+        let mut buf = original.clone();
+        rgba8_to_cairo_argb32(&mut buf);
+        assert_eq!(
+            u32::from_ne_bytes(buf[0..4].try_into().unwrap()),
+            0xFFFF_2040
+        );
+        assert_eq!(
+            u32::from_ne_bytes(buf[4..8].try_into().unwrap()),
+            0x0000_0000
+        );
+        cairo_argb32_to_rgba8(&mut buf);
+        assert_eq!(buf[0..4], original[0..4]);
+        assert_eq!(buf[4..8], original[4..8]);
+        assert_eq!(buf[11], 0x80);
+        assert!((buf[8] as i16 - 0x80).abs() <= 1);
+        assert!((buf[9] as i16 - 0x40).abs() <= 1);
+        assert!((buf[10] as i16 - 0xC0).abs() <= 1);
+
+        let rgb = [0x11, 0x22, 0x33];
+        let argb = rgb8_to_cairo_argb32(&rgb);
+        assert_eq!(
+            u32::from_ne_bytes(argb[0..4].try_into().unwrap()),
+            0xFF11_2233
+        );
+    }
+
+    #[test]
+    fn gtk_drawing_context_clip_clear_transform_and_rgba_bytes() {
+        let mut target = DrawingImage::new(BitmapSize::new(16, 16)).unwrap();
+        {
+            let mut ctx = target.context().unwrap();
+            assert_eq!(ctx.interpolation_mode(), InterpolationMode::Linear);
+
+            // Reject invalid RGBA buffers cleanly.
+            assert!(
+                ctx.create_image_from_rgba_bytes(0, 4, &[0; 16], DrawingImageOptions::default())
+                    .is_err()
+            );
+            assert!(
+                ctx.create_image_from_rgba_bytes(2, 2, &[0; 12], DrawingImageOptions::default())
+                    .is_err()
+            );
+
+            ctx.clear(Color::new(10, 20, 30, 255)).unwrap();
+
+            ctx.push_clip(Rect::new(Point::new(4.0, 4.0), Size::new(8.0, 8.0)))
+                .unwrap();
+            let translated = Transform::translation(2.0, 0.0);
+            ctx.set_transform(translated).unwrap();
+            ctx.fill_rect(
+                SolidColorBrush::new(Color::new(255, 0, 0, 255)),
+                Rect::new(Point::new(-4.0, 0.0), Size::new(20.0, 16.0)),
+            )
+            .unwrap();
+            ctx.pop_clip().unwrap();
+            assert_eq!(ctx.transform().unwrap(), translated);
+            ctx.pop_clip().unwrap();
+
+            ctx.set_transform(Transform::identity()).unwrap();
+            let src_pixels = [0, 0, 0, 255, 255, 255, 255, 255];
+            let src = ctx
+                .create_image_from_rgba_bytes(
+                    2,
+                    1,
+                    &src_pixels,
+                    DrawingImageOptions::new().with_retain_cpu_copy(false),
+                )
+                .unwrap();
+            ctx.set_interpolation_mode(InterpolationMode::NearestNeighbor);
+            assert_eq!(ctx.interpolation_mode(), InterpolationMode::NearestNeighbor);
+            ctx.draw_image(
+                &src,
+                Rect::new(Point::new(0.0, 0.0), Size::new(4.0, 2.0)),
+                None,
+            )
+            .unwrap();
+            ctx.close().unwrap();
+        }
+
+        let rgba = target.to_dynamic_image().unwrap().to_rgba8();
+        assert_eq!(rgba.get_pixel(14, 14).0, [10, 20, 30, 255]);
+        assert_eq!(rgba.get_pixel(6, 6).0, [255, 0, 0, 255]);
+        assert_eq!(rgba.get_pixel(0, 0).0, [0, 0, 0, 255]);
+        assert_eq!(rgba.get_pixel(3, 0).0, [255, 255, 255, 255]);
     }
 }

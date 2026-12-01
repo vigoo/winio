@@ -10,6 +10,9 @@ pub use misc::*;
 mod canvas_input;
 pub use canvas_input::*;
 
+mod canvas_perf;
+pub use canvas_perf::*;
+
 mod menu_bar;
 pub use menu_bar::*;
 

@@ -71,3 +71,9 @@ pub enum Error {
 
 /// Result type for GTK.
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Returns `true` if `err` indicates a lost graphics render target.
+#[inline]
+pub fn is_device_lost(_err: &Error) -> bool {
+    false
+}

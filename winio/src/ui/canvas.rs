@@ -1,7 +1,10 @@
 use std::borrow::Cow;
 
 use image::DynamicImage;
-use winio_primitive::{BitmapRect, BitmapSize, Font, Point, Rect, RelativePoint, Size, Transform};
+use winio_primitive::{
+    BitmapRect, BitmapSize, Color, DrawingImageOptions, Font, InterpolationMode, Point, Rect,
+    RelativePoint, Size, Transform,
+};
 
 use crate::{sys, sys::Result};
 
@@ -101,6 +104,58 @@ impl<'a> DrawingContext<'a> {
         self.0.transform()
     }
 
+    /// Clear the drawing surface to `color`, replacing existing pixels
+    /// (including alpha) within the active clip region.
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        self.0.clear(color)
+    }
+
+    /// Push an axis-aligned clip rectangle onto the clip stack.
+    ///
+    /// Subsequent drawing operations are clipped to the intersection of the
+    /// current clip region and `rect` (in current logical coordinates) until
+    /// the matching [`pop_clip`](Self::pop_clip) call.
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        let rect = Rect::new(
+            rect.origin,
+            Size::new(rect.size.width.max(0.0), rect.size.height.max(0.0)),
+        );
+        self.0.push_clip(rect)
+    }
+
+    /// Pop the most recently pushed clip rectangle from the clip stack.
+    ///
+    /// Calling `pop_clip` when the clip stack is empty is a no-op.
+    pub fn pop_clip(&mut self) -> Result<()> {
+        self.0.pop_clip()
+    }
+
+    /// Get the current image resampling filter used by
+    /// [`draw_image`](Self::draw_image).
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        self.0.interpolation_mode()
+    }
+
+    /// Set the image resampling filter used by subsequent
+    /// [`draw_image`](Self::draw_image) calls.
+    ///
+    /// Defaults to [`InterpolationMode::Linear`].
+    ///
+    /// ## Platform specific
+    /// * Win32 / WinUI: `NearestNeighbor` uses nearest-neighbor, `Linear` uses
+    ///   bilinear, and `HighQuality` uses Direct2D 1.1 high-quality cubic when
+    ///   supported by the render target (falling back to linear otherwise).
+    /// * AppKit / UIKit: Maps to `CGInterpolationQuality` (`None`, `Default`,
+    ///   `High`).
+    /// * Qt: Toggles `QPainter::SmoothPixmapTransform` (`false` for
+    ///   `NearestNeighbor`, `true` for `Linear` and `HighQuality`).
+    /// * GTK: Maps to Cairo `Filter::Nearest`, `Filter::Bilinear`, and
+    ///   `Filter::Best`.
+    /// * Android: Toggles `Paint::setFilterBitmap`.
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        self.0.set_interpolation_mode(mode);
+    }
+
     /// Draw a path.
     pub fn draw_path(&mut self, pen: impl Pen, path: &DrawingPath) -> Result<()> {
         self.0.draw_path(pen, &path.0)
@@ -181,12 +236,71 @@ impl<'a> DrawingContext<'a> {
 
     /// Create a [`DrawingContext`]-compatible image from [`DynamicImage`].
     pub fn create_image(&self, image: DynamicImage) -> Result<DrawingImage> {
-        Ok(DrawingImage(self.0.create_image(Cow::Owned(image))?))
+        self.create_image_with_options(image, DrawingImageOptions::default())
     }
 
     /// Create a [`DrawingContext`]-compatible image from [`DynamicImage`].
     pub fn create_image_from_ref(&self, image: &DynamicImage) -> Result<DrawingImage> {
-        Ok(DrawingImage(self.0.create_image(Cow::Borrowed(image))?))
+        self.create_image_from_ref_with_options(image, DrawingImageOptions::default())
+    }
+
+    /// Create a [`DrawingContext`]-compatible image from [`DynamicImage`] with
+    /// explicit allocation options.
+    ///
+    /// ## Platform specific
+    /// * Win32 / WinUI: When `options.retain_cpu_copy` is `false`, pixels are
+    ///   uploaded directly to an `ID2D1Bitmap` without retaining an
+    ///   `IWICBitmap` copy. Subsequent readback (`TryFrom<DrawingImage>`),
+    ///   [`DrawingImage::context`], or drawing onto a different/recreated
+    ///   render target returns an error (check
+    ///   [`ErrorExt::is_device_lost`](crate::ui::ErrorExt::is_device_lost) for
+    ///   device loss).
+    /// * AppKit / UIKit: When `options.retain_cpu_copy` is `false`, pixel
+    ///   memory is transferred directly to `CGDataProvider` without keeping a
+    ///   second Rust copy; readback and [`DrawingImage::context`] return an
+    ///   error.
+    /// * Qt / GTK / Android: Uses a single compact 32-bit premultiplied buffer
+    ///   for 8-bit images with no extra CPU duplicate.
+    pub fn create_image_with_options(
+        &self,
+        image: DynamicImage,
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        Ok(DrawingImage(
+            self.0
+                .create_image_with_options(Cow::Owned(image), options)?,
+        ))
+    }
+
+    /// Create a [`DrawingContext`]-compatible image from a borrowed
+    /// [`DynamicImage`] with explicit allocation options.
+    pub fn create_image_from_ref_with_options(
+        &self,
+        image: &DynamicImage,
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        Ok(DrawingImage(self.0.create_image_with_options(
+            Cow::Borrowed(image),
+            options,
+        )?))
+    }
+
+    /// Create a [`DrawingContext`]-compatible image directly from packed
+    /// straight-alpha RGBA8 bytes (`width * height * 4` bytes) without
+    /// constructing an intermediate [`DynamicImage`].
+    ///
+    /// Returns an error if `width == 0`, `height == 0`, or `pixels.len()` is
+    /// smaller than `width * height * 4`.
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        Ok(DrawingImage(self.0.create_image_from_rgba_bytes(
+            width, height, pixels, options,
+        )?))
     }
 
     /// Draw a [`DrawingImage`].

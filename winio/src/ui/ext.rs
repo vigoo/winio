@@ -67,3 +67,27 @@ impl SystemColorsExt for SystemColors {
         crate::sys::system_colors()
     }
 }
+
+/// Extension trait for [`crate::Error`].
+pub trait ErrorExt {
+    /// Returns `true` if the error indicates that the underlying graphics
+    /// render target or device was lost (e.g. Direct2D
+    /// `D2DERR_RECREATE_TARGET` or DXGI device removal/reset).
+    ///
+    /// When `true`, display-only [`DrawingImage`](crate::ui::DrawingImage)
+    /// instances created with
+    /// [`DrawingImageOptions::retain_cpu_copy`](winio_primitive::DrawingImageOptions::retain_cpu_copy)
+    /// set to `false` must be re-uploaded on the new render target.
+    ///
+    /// ## Platform specific
+    /// * Win32 / WinUI: Returns `true` for `D2DERR_RECREATE_TARGET`,
+    ///   `DXGI_ERROR_DEVICE_REMOVED`, and `DXGI_ERROR_DEVICE_RESET`.
+    /// * Other backends: Always returns `false`.
+    fn is_device_lost(&self) -> bool;
+}
+
+impl ErrorExt for crate::Error {
+    fn is_device_lost(&self) -> bool {
+        crate::sys::is_device_lost(self)
+    }
+}

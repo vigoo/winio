@@ -1,4 +1,4 @@
-use std::{borrow::Cow, rc::Rc, sync::Arc};
+use std::{borrow::Cow, io, rc::Rc, sync::Arc};
 
 use compio_log::error;
 use image::{DynamicImage, RgbaImage};
@@ -12,10 +12,10 @@ use jni_min_helper::{DynamicProxy, JBoolean};
 use winio_callback::SyncCallback;
 use winio_handle::{AsContainer, impl_as_widget};
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, CursorShape, Font, GradientStop, KeyEvent,
-    LinearGradientBrush, MouseButton, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point,
-    RadialGradientBrush, Rect, RelativePoint, RelativeToLogical, Size, SolidColorBrush, Transform,
-    Vector, WheelDeltaMode,
+    BitmapRect, BitmapSize, BrushPen, Color, CursorShape, DrawingImageOptions, Font, GradientStop,
+    InterpolationMode, KeyEvent, LinearGradientBrush, MouseButton, MouseEvent, MouseMoveEvent,
+    MouseWheelEvent, Point, RadialGradientBrush, Rect, RelativePoint, RelativeToLogical, Size,
+    SolidColorBrush, Transform, Vector, WheelDeltaMode,
 };
 
 use crate::{
@@ -23,7 +23,8 @@ use crate::{
     java::android::{
         graphics::{
             Bitmap, BitmapConfig, Canvas as ACanvas, LinearGradient, Matrix as AMatrix, Paint,
-            PaintStyle, Path, Picture, RadialGradient, Rect as ARect, ShaderTileMode, Typeface,
+            PaintStyle, Path, Picture, PorterDuffMode, RadialGradient, Rect as ARect,
+            ShaderTileMode, Typeface,
             drawable::{BitmapDrawable, PictureDrawable},
             typeface,
         },
@@ -233,6 +234,46 @@ impl DrawingImage {
         })
     }
 
+    pub(crate) fn from_rgba_bytes(width: u32, height: u32, pixels: &[u8]) -> Result<Self> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| {
+                Error::Io(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "image dimensions overflow",
+                ))
+            })?;
+        if width == 0 || height == 0 || pixels.len() < expected {
+            return Err(Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid RGBA image dimensions or buffer length",
+            )));
+        }
+        vm_exec(|env| {
+            let argb = pixels[..expected]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| {
+                    ((p[3] as i32) << 24)
+                        | ((p[0] as i32) << 16)
+                        | ((p[1] as i32) << 8)
+                        | (p[2] as i32)
+                })
+                .collect::<Vec<_>>();
+            let jcolors = env.new_int_array(argb.len())?;
+            jcolors.set_region(env, 0, &argb)?;
+            let config = BitmapConfig::ARGB_8888(env)?;
+            let bitmap = Bitmap::create_bitmap(env, width as _, height as _, &config)?;
+            bitmap.set_pixels(env, &jcolors, 0, width as _, 0, 0, width as _, height as _)?;
+            let bitmap = env.new_global_ref(bitmap)?;
+            Ok(Self {
+                bitmap: Rc::new(bitmap),
+            })
+        })
+    }
+
     /// Get the drawing context, copying the bitmap if it is shared.
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         vm_exec(|env| {
@@ -348,6 +389,8 @@ pub struct DrawingContext<'a> {
     picture: Option<Global<Picture<'static>>>,
     canvas: Global<ACanvas<'static>>,
     size: Size,
+    interpolation_mode: InterpolationMode,
+    clip_depth: usize,
     closed: bool,
     parent: Option<&'a Canvas>,
 }
@@ -371,6 +414,8 @@ impl<'a> DrawingContext<'a> {
             picture: Some(picture),
             canvas,
             size,
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             closed: false,
             parent: Some(parent),
         }
@@ -381,6 +426,8 @@ impl<'a> DrawingContext<'a> {
             picture: None,
             canvas,
             size,
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             closed: false,
             parent: None,
         }
@@ -389,6 +436,13 @@ impl<'a> DrawingContext<'a> {
     fn close_impl(&mut self) -> Result<()> {
         if self.closed {
             return Ok(());
+        }
+        while self.clip_depth > 0 {
+            let _ = vm_exec(|env| {
+                self.canvas.restore(env)?;
+                Ok(())
+            });
+            self.clip_depth -= 1;
         }
         if let Some(parent) = self.parent {
             let picture = self.picture.as_ref().expect("picture is missing");
@@ -445,6 +499,57 @@ impl<'a> DrawingContext<'a> {
                 values[5] as f64,
             ))
         })
+    }
+
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        let argb = ((color.a as i32) << 24)
+            | ((color.r as i32) << 16)
+            | ((color.g as i32) << 8)
+            | (color.b as i32);
+        vm_exec(|env| {
+            let mode = PorterDuffMode::SRC(env)?;
+            self.canvas.draw_color(env, argb, &mode)?;
+            Ok(())
+        })
+    }
+
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        let w = rect.size.width.max(0.0);
+        let h = rect.size.height.max(0.0);
+        vm_exec(|env| {
+            self.canvas.save(env)?;
+            self.canvas.clip_rect(
+                env,
+                rect.origin.x as f32,
+                rect.origin.y as f32,
+                (rect.origin.x + w) as f32,
+                (rect.origin.y + h) as f32,
+            )?;
+            Ok(())
+        })?;
+        self.clip_depth += 1;
+        Ok(())
+    }
+
+    pub fn pop_clip(&mut self) -> Result<()> {
+        if self.clip_depth > 0 {
+            vm_exec(|env| {
+                let matrix = self.canvas.get_matrix(env)?;
+                self.canvas.restore(env)?;
+                self.canvas.set_matrix(env, &matrix)?;
+                Ok(())
+            })?;
+            self.clip_depth -= 1;
+        }
+        Ok(())
+    }
+
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        self.interpolation_mode
+    }
+
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        self.interpolation_mode = mode;
     }
 
     fn logical(&self) -> RelativeToLogical {
@@ -710,12 +815,31 @@ impl<'a> DrawingContext<'a> {
         DrawingImage::from_image(image)
     }
 
+    pub fn create_image_with_options(
+        &self,
+        image: Cow<'_, DynamicImage>,
+        _options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_image(image)
+    }
+
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        _options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_rgba_bytes(width, height, pixels)
+    }
+
     pub fn draw_image(
         &mut self,
         image: &DrawingImage,
         rect: Rect,
         clip: Option<BitmapRect>,
     ) -> Result<()> {
+        let filter = self.interpolation_mode != InterpolationMode::NearestNeighbor;
         vm_exec(|env| {
             let size = image.size()?;
             let clip = clip.unwrap_or_else(|| BitmapRect::from(size)).to_box2d();
@@ -737,6 +861,7 @@ impl<'a> DrawingContext<'a> {
             let paint = Paint::new(env)?;
             let style = PaintStyle::FILL(env)?;
             paint.set_style(env, style)?;
+            paint.set_filter_bitmap(env, filter)?;
             self.canvas
                 .draw_bitmap(env, &*image.bitmap, src, dest, paint)?;
             Ok(())

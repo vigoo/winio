@@ -13,6 +13,12 @@ impl std::error::Error for Error {}
 /// A stub result type.
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Returns `true` if `err` indicates a lost graphics render target.
+#[inline]
+pub fn is_device_lost(_err: &Error) -> bool {
+    false
+}
+
 impl From<std::io::Error> for Error {
     fn from(_err: std::io::Error) -> Self {
         not_impl()

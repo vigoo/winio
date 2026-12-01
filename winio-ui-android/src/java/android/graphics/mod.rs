@@ -1,6 +1,14 @@
 pub mod drawable;
 
 jni::bind_java_type! {
+    pub PorterDuffMode => "android.graphics.PorterDuff$Mode",
+    fields {
+        #[allow(non_snake_case)]
+        static SRC: PorterDuffMode,
+    },
+}
+
+jni::bind_java_type! {
     pub PaintStyle => "android.graphics.Paint$Style",
     fields {
         #[allow(non_snake_case)]
@@ -78,6 +86,7 @@ jni::bind_java_type! {
     },
     methods {
         fn set_a_r_g_b(a: jint, r: jint, g: jint, b: jint),
+        fn set_filter_bitmap(filter: bool),
         fn set_style(style: &PaintStyle),
         fn set_shader(shader: &Shader) -> Shader,
         fn set_stroke_width(width: jfloat),
@@ -159,6 +168,7 @@ jni::bind_java_type! {
     type_map {
         Bitmap => android.graphics.Bitmap,
         Paint => android.graphics.Paint,
+        PorterDuffMode => "android.graphics.PorterDuff$Mode",
         Rect => android.graphics.Rect,
         Matrix => android.graphics.Matrix,
         Picture => android.graphics.Picture,
@@ -172,6 +182,7 @@ jni::bind_java_type! {
         #[allow(clippy::too_many_arguments)]
         fn draw_arc(left: jfloat, top: jfloat, right: jfloat, bottom: jfloat, start_angle: jfloat, sweep_angle: jfloat, use_center: bool, paint: &Paint),
         fn draw_bitmap(bitmap: &Bitmap, src: &Rect, dest: &Rect, paint: &Paint),
+        fn draw_color(color: jint, mode: &PorterDuffMode),
         fn draw_line(start_x: jfloat, start_y: jfloat, end_x: jfloat, end_y: jfloat, paint: &Paint),
         fn draw_oval(left: jfloat, top: jfloat, right: jfloat, bottom: jfloat, paint: &Paint),
         fn draw_path(path: &Path, paint: &Paint),
@@ -179,6 +190,8 @@ jni::bind_java_type! {
         #[allow(clippy::too_many_arguments)]
         fn draw_round_rect(left: jfloat, top: jfloat, right: jfloat, bottom: jfloat, rx: jfloat, ry: jfloat, paint: &Paint),
         fn get_matrix() -> Matrix,
+        fn restore(),
+        fn save() -> jint,
         fn set_matrix(matrix: &Matrix),
         fn translate(dx: jfloat, dy: jfloat),
     }

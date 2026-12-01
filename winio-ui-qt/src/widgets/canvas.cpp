@@ -299,16 +299,24 @@ void canvas_register_context_menu_event(
 std::unique_ptr<QPainter> canvas_new_painter(QWidget &w) {
     auto &c = static_cast<WinioCanvas &>(w);
     const qreal dpr = w.devicePixelRatioF();
-    QImage buffer(QSize(qRound(w.width() * dpr), qRound(w.height() * dpr)),
-                  QImage::Format_ARGB32_Premultiplied);
-    buffer.setDevicePixelRatio(dpr);
-    buffer.fill(Qt::transparent);
-    c.m_buffer = std::move(buffer);
-    return std::make_unique<QPainter>(&c.m_buffer);
+    const QSize expected(std::max(1, qRound(w.width() * dpr)),
+                         std::max(1, qRound(w.height() * dpr)));
+    if (c.m_buffer.size() != expected ||
+        c.m_buffer.format() != QImage::Format_ARGB32_Premultiplied ||
+        !qFuzzyCompare(c.m_buffer.devicePixelRatio(), dpr)) {
+        c.m_buffer = QImage(expected, QImage::Format_ARGB32_Premultiplied);
+        c.m_buffer.setDevicePixelRatio(dpr);
+    }
+    c.m_buffer.fill(Qt::transparent);
+    auto painter = std::make_unique<QPainter>(&c.m_buffer);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    return painter;
 }
 
 std::unique_ptr<QPainter> image_new_painter(QImage &image) {
-    return std::make_unique<QPainter>(&image);
+    auto painter = std::make_unique<QPainter>(&image);
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+    return painter;
 }
 
 void painter_set_font(QPainter &p, rust::Str family, double size, bool italic,
@@ -336,6 +344,41 @@ void painter_set_transform(QPainter &p, WTransform const &t) {
 WTransform painter_get_transform(QPainter const &p) {
     auto t = p.transform();
     return WTransform{t.m11(), t.m12(), t.m21(), t.m22(), t.m31(), t.m32()};
+}
+
+void painter_clear(QPainter &p, QColor const &color, double width,
+                   double height) {
+    p.save();
+    p.resetTransform();
+    p.setCompositionMode(QPainter::CompositionMode_Source);
+    double w = width;
+    double h = height;
+    if (auto *dev = p.device()) {
+        const qreal dpr = dev->devicePixelRatioF();
+        if (dpr > 0.0) {
+            w = std::max(w, static_cast<double>(dev->width()) / dpr);
+            h = std::max(h, static_cast<double>(dev->height()) / dpr);
+        }
+    }
+    p.fillRect(QRectF(0.0, 0.0, w, h), color);
+    p.restore();
+}
+
+void painter_push_clip(QPainter &p, QRectF const &rect) {
+    p.save();
+    p.setClipRect(rect, Qt::IntersectClip);
+}
+
+void painter_pop_clip(QPainter &p) {
+    const QTransform t = p.transform();
+    const bool smooth = p.testRenderHint(QPainter::SmoothPixmapTransform);
+    p.restore();
+    p.setTransform(t);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, smooth);
+}
+
+void painter_set_smooth_pixmap_transform(QPainter &p, bool enabled) {
+    p.setRenderHint(QPainter::SmoothPixmapTransform, enabled);
 }
 
 void color_transparent(QColor &c) noexcept { new (&c) QColor{Qt::transparent}; }

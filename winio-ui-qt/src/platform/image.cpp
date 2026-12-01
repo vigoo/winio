@@ -5,9 +5,24 @@ std::unique_ptr<QImage> new_image(int width, int height, int stride,
     return std::make_unique<QImage>(bits, width, height, stride, format);
 }
 
+std::unique_ptr<QImage> new_image_argb32_premultiplied(int width, int height,
+                                                       int stride,
+                                                       const uchar *bits) {
+    return std::make_unique<QImage>(bits, width, height, stride,
+                                    QImage::Format_ARGB32_Premultiplied);
+}
+
 std::unique_ptr<QImage> new_image_empty(int width, int height,
                                         QImage::Format format) {
     auto image = std::make_unique<QImage>(width, height, format);
+    image->fill(Qt::transparent);
+    return image;
+}
+
+std::unique_ptr<QImage> new_image_empty_argb32_premultiplied(int width,
+                                                             int height) {
+    auto image = std::make_unique<QImage>(width, height,
+                                          QImage::Format_ARGB32_Premultiplied);
     image->fill(Qt::transparent);
     return image;
 }

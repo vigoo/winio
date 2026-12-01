@@ -7,10 +7,10 @@ use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
 use winio_handle::AsContainer;
 use winio_primitive::{
-    BitmapRect, BrushPen, Color, CursorShape, Font, KeyEvent, LinearGradientBrush, Modifiers,
-    MouseButton, MouseEvent, MouseMoveEvent, MouseWheelEvent, Point, RadialGradientBrush, Rect,
-    RectBox, RelativePoint, RelativeToLogical, Size, SolidColorBrush, Transform, Vector,
-    WheelDeltaMode,
+    BitmapRect, BrushPen, Color, CursorShape, DrawingImageOptions, Font, InterpolationMode,
+    KeyEvent, LinearGradientBrush, Modifiers, MouseButton, MouseEvent, MouseMoveEvent,
+    MouseWheelEvent, Point, RadialGradientBrush, Rect, RectBox, RelativePoint, RelativeToLogical,
+    Size, SolidColorBrush, Transform, Vector, WheelDeltaMode,
 };
 
 use crate::{
@@ -337,6 +337,8 @@ pub struct DrawingContext<'a> {
     painter: RefCell<UniquePtr<ffi::QPainter>>,
     size: Size,
     target: ContextTarget<'a>,
+    interpolation_mode: InterpolationMode,
+    clip_depth: usize,
     ended: bool,
 }
 
@@ -352,6 +354,8 @@ impl<'a> DrawingContext<'a> {
             painter: RefCell::new(painter),
             size: canvas.size()?,
             target: ContextTarget::Canvas(canvas),
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             ended: false,
         })
     }
@@ -365,6 +369,8 @@ impl<'a> DrawingContext<'a> {
             painter: RefCell::new(painter),
             size: Size::new(size.width as f64, size.height as f64),
             target: ContextTarget::Image(image),
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             ended: false,
         })
     }
@@ -391,6 +397,10 @@ fn drawing_angle(angle: f64) -> i32 {
 impl DrawingContext<'_> {
     fn end(&mut self) -> Result<()> {
         if !self.ended {
+            while self.clip_depth > 0 {
+                ffi::painter_pop_clip(self.painter.get_mut().pin_mut())?;
+                self.clip_depth -= 1;
+            }
             self.painter.get_mut().pin_mut().end()?;
             if let ContextTarget::Canvas(canvas) = &mut self.target {
                 canvas.widget.pin_mut().update()?;
@@ -418,6 +428,44 @@ impl DrawingContext<'_> {
         let painter = self.painter.borrow();
         let t = ffi::painter_get_transform(&painter)?;
         Ok(t.into())
+    }
+
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        ffi::painter_clear(
+            self.painter.get_mut().pin_mut(),
+            &color.into(),
+            self.size.width,
+            self.size.height,
+        )?;
+        Ok(())
+    }
+
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        let rect = Rect::new(
+            rect.origin,
+            Size::new(rect.size.width.max(0.0), rect.size.height.max(0.0)),
+        );
+        ffi::painter_push_clip(self.painter.get_mut().pin_mut(), &QRectF(rect))?;
+        self.clip_depth += 1;
+        Ok(())
+    }
+
+    pub fn pop_clip(&mut self) -> Result<()> {
+        if self.clip_depth > 0 {
+            ffi::painter_pop_clip(self.painter.get_mut().pin_mut())?;
+            self.clip_depth -= 1;
+        }
+        Ok(())
+    }
+
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        self.interpolation_mode
+    }
+
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        self.interpolation_mode = mode;
+        let smooth = mode != InterpolationMode::NearestNeighbor;
+        let _ = ffi::painter_set_smooth_pixmap_transform(self.painter.get_mut().pin_mut(), smooth);
     }
 
     fn set_brush(&mut self, brush: impl Brush, rect: Rect) -> Result<()> {
@@ -582,7 +630,25 @@ impl DrawingContext<'_> {
     }
 
     pub fn create_image(&self, image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
-        DrawingImage::from_image(image)
+        self.create_image_with_options(image, DrawingImageOptions::default())
+    }
+
+    pub fn create_image_with_options(
+        &self,
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_image(image, options)
+    }
+
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_rgba_bytes(width, height, pixels, options)
     }
 
     pub fn draw_image(
@@ -1089,6 +1155,15 @@ mod ffi {
         fn painter_draw_text(p: Pin<&mut QPainter>, rect: QRectF, text: &str) -> Result<()>;
         fn painter_set_transform(p: Pin<&mut QPainter>, t: &WTransform) -> Result<()>;
         fn painter_get_transform(p: &QPainter) -> Result<WTransform>;
+        fn painter_clear(
+            p: Pin<&mut QPainter>,
+            color: &QColor,
+            width: f64,
+            height: f64,
+        ) -> Result<()>;
+        fn painter_push_clip(p: Pin<&mut QPainter>, rect: &QRectF) -> Result<()>;
+        fn painter_pop_clip(p: Pin<&mut QPainter>) -> Result<()>;
+        fn painter_set_smooth_pixmap_transform(p: Pin<&mut QPainter>, enabled: bool) -> Result<()>;
         fn resetTransform(self: Pin<&mut QPainter>) -> Result<()>;
 
         type QBrush = super::QBrush;

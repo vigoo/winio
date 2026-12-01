@@ -380,6 +380,56 @@ impl MouseWheelEvent {
     }
 }
 
+/// Image resampling filter used when drawing scaled images.
+#[derive(Debug, Default, PartialEq, Eq, Clone, Copy, Hash)]
+pub enum InterpolationMode {
+    /// Point sampling (sharp pixel edges, fastest).
+    NearestNeighbor,
+    /// Bilinear filtering (smooth, fast default).
+    #[default]
+    Linear,
+    /// High-quality resampling (cubic or best available platform filter).
+    HighQuality,
+}
+
+/// Options controlling how a drawing image is allocated and stored.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+pub struct DrawingImageOptions {
+    /// Whether to retain a CPU-side copy of the image pixels.
+    ///
+    /// Defaults to `true` for backwards compatibility (allowing pixel readback,
+    /// drawing into the image via a context, and automatic re-upload across
+    /// Direct2D device/target recreation).
+    ///
+    /// Set to `false` for large display-only textures (such as 24 MP photo
+    /// previews) to avoid holding duplicate CPU and GPU/display copies.
+    pub retain_cpu_copy: bool,
+}
+
+impl Default for DrawingImageOptions {
+    #[inline]
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl DrawingImageOptions {
+    /// Create default options (`retain_cpu_copy: true`).
+    #[inline]
+    pub const fn new() -> Self {
+        Self {
+            retain_cpu_copy: true,
+        }
+    }
+
+    /// Configure whether a CPU-side pixel copy is retained.
+    #[inline]
+    pub const fn with_retain_cpu_copy(mut self, retain_cpu_copy: bool) -> Self {
+        self.retain_cpu_copy = retain_cpu_copy;
+        self
+    }
+}
+
 /// Tick position choices.
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub enum TickPosition {
@@ -460,5 +510,15 @@ mod tests {
         assert_eq!(wheel.delta, Vector::new(1.5, -3.0));
         assert_eq!(wheel.pos, Point::new(10.0, 20.0));
         assert_eq!(wheel.modifiers, Modifiers::META);
+    }
+
+    #[test]
+    fn interpolation_mode_and_image_options_defaults() {
+        assert_eq!(InterpolationMode::default(), InterpolationMode::Linear);
+        let opts = DrawingImageOptions::default();
+        assert!(opts.retain_cpu_copy);
+        assert_eq!(opts, DrawingImageOptions::new());
+        let gpu_only = DrawingImageOptions::new().with_retain_cpu_copy(false);
+        assert!(!gpu_only.retain_cpu_copy);
     }
 }

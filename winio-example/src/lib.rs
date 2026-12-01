@@ -20,6 +20,7 @@ pub struct MainModel {
     tabview: Child<TabView>,
     misc: Child<MiscPage>,
     canvas_input: Child<CanvasInputPage>,
+    canvas_perf: Child<CanvasPerfPage>,
     fs: Child<FsPage>,
     net: Child<NetPage>,
     gallery: Child<GalleryPage>,
@@ -96,6 +97,7 @@ impl Component for MainModel {
             tool_bar: ExampleToolBar = (&window),
             misc: MiscPage = (&*tabview),
             canvas_input: CanvasInputPage = (&*tabview),
+            canvas_perf: CanvasPerfPage = (&*tabview),
             #[cfg(feature = "compio-compat")]
             fs: FsPage = (&*tabview),
             #[cfg(not(feature = "compio-compat"))]
@@ -165,6 +167,7 @@ impl Component for MainModel {
             tabview,
             misc,
             canvas_input,
+            canvas_perf,
             fs,
             net,
             gallery,
@@ -196,6 +199,7 @@ impl Component for MainModel {
                 MiscPageEvent::ChooseVibrancy(v) => MainMessage::ChooseVibrancy(v),
             },
             self.canvas_input => {},
+            self.canvas_perf => {},
             self.fs => {
                 #[cfg(feature = "compio-compat")]
                 FsPageEvent::ChooseFile => MainMessage::ChooseFile,
@@ -249,6 +253,7 @@ impl Component for MainModel {
         let mut subviews: Vec<Pin<Box<dyn Future<Output = Result<bool>>>>> = vec![
             Box::pin(self.misc.update()),
             Box::pin(self.canvas_input.update()),
+            Box::pin(self.canvas_perf.update()),
             Box::pin(self.fs.update()),
             Box::pin(self.net.update()),
             Box::pin(self.gallery.update()),
@@ -448,16 +453,17 @@ impl Component for MainModel {
             match index {
                 0 => self.misc.render()?,
                 1 => self.canvas_input.render()?,
-                2 => self.fs.render()?,
-                3 => self.net.render()?,
-                4 => self.gallery.render()?,
-                5 => self.scroll.render()?,
-                6 => self.plotters.render()?,
-                7 => self.wgpu.render()?,
-                8 => self.media.render()?,
-                9 => self.webview.render()?,
-                10 => self.markdown.render()?,
-                11 => self.clipboard.render()?,
+                2 => self.canvas_perf.render()?,
+                3 => self.fs.render()?,
+                4 => self.net.render()?,
+                5 => self.gallery.render()?,
+                6 => self.scroll.render()?,
+                7 => self.plotters.render()?,
+                8 => self.wgpu.render()?,
+                9 => self.media.render()?,
+                10 => self.webview.render()?,
+                11 => self.markdown.render()?,
+                12 => self.clipboard.render()?,
                 _ => {}
             }
         }

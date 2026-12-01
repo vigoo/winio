@@ -62,6 +62,12 @@ impl From<Option<Retained<NSError>>> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Returns `true` if `err` indicates a lost graphics render target.
+#[inline]
+pub fn is_device_lost(_err: &Error) -> bool {
+    false
+}
+
 pub fn catch<F, R>(f: F) -> Result<R>
 where
     F: FnOnce() -> R,

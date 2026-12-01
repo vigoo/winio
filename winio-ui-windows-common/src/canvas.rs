@@ -7,42 +7,58 @@ use std::{
 use compio_log::error;
 use image::{DynamicImage, RgbaImage};
 use widestring::U16CString;
-use windows::Win32::Graphics::{
-    Direct2D::{
-        Common::{
-            D2D_RECT_F, D2D_SIZE_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BEZIER_SEGMENT,
-            D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN,
-            D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT,
+use windows::Win32::{
+    Foundation::{D2DERR_RECREATE_TARGET, E_INVALIDARG, E_NOTIMPL},
+    Graphics::{
+        Direct2D::{
+            Common::{
+                D2D_RECT_F, D2D_SIZE_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED,
+                D2D1_BEZIER_SEGMENT, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_HOLLOW,
+                D2D1_FIGURE_END_CLOSED, D2D1_FIGURE_END_OPEN, D2D1_GRADIENT_STOP,
+                D2D1_PIXEL_FORMAT,
+            },
+            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE,
+            D2D1_ARC_SIZE_SMALL, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES,
+            D2D1_BRUSH_PROPERTIES, D2D1_DEFAULT_FLATTENING_TOLERANCE,
+            D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
+            D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES, D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES,
+            D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1Bitmap, ID2D1Brush, ID2D1DeviceContext,
+            ID2D1Factory, ID2D1Geometry, ID2D1GeometrySink, ID2D1PathGeometry, ID2D1RenderTarget,
         },
-        D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL,
-        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_BITMAP_PROPERTIES,
-        D2D1_BRUSH_PROPERTIES, D2D1_DEFAULT_FLATTENING_TOLERANCE,
-        D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
-        D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-        D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES,
-        D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
-        D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, ID2D1Bitmap,
-        ID2D1Brush, ID2D1Factory, ID2D1Geometry, ID2D1GeometrySink, ID2D1PathGeometry,
-        ID2D1RenderTarget,
-    },
-    DirectWrite::{
-        DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, IDWriteFactory, IDWriteTextLayout,
-    },
-    Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
-    Imaging::{
-        GUID_WICPixelFormat32bppPBGRA, IWICBitmap, WICBitmapCacheOnLoad, WICBitmapLockWrite,
+        DirectWrite::{
+            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, IDWriteFactory, IDWriteTextLayout,
+        },
+        Dxgi::{
+            Common::DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
+        },
+        Imaging::{
+            GUID_WICPixelFormat32bppPBGRA, IWICBitmap, WICBitmapCacheOnLoad, WICBitmapLockWrite,
+        },
     },
 };
 use windows_core::Interface;
 use windows_numerics::{Matrix3x2, Vector2};
 use winio_primitive::{
-    BitmapRect, BitmapSize, BrushPen, Color, Font, GradientStop, LinearGradientBrush, Point,
-    RadialGradientBrush, Rect, RectBox, RelativePoint, RelativeToLogical, Size, SolidColorBrush,
-    Transform, Vector,
+    BitmapRect, BitmapSize, BrushPen, Color, DrawingImageOptions, Font, GradientStop,
+    InterpolationMode, LinearGradientBrush, Point, RadialGradientBrush, Rect, RectBox,
+    RelativePoint, RelativeToLogical, Size, SolidColorBrush, Transform, Vector,
 };
 
 use crate::{Error, Result, d2d1_factory, dwrite_factory};
+
+/// Returns `true` if `err` indicates a lost Direct2D / DXGI render target.
+#[inline]
+pub fn is_device_lost(err: &Error) -> bool {
+    matches!(
+        err.code(),
+        D2DERR_RECREATE_TARGET | DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET
+    )
+}
 
 fn color_f(c: Color) -> D2D1_COLOR_F {
     D2D1_COLOR_F {
@@ -151,6 +167,8 @@ pub struct DrawingContext<'a> {
     dwrite: IDWriteFactory,
     target: ID2D1RenderTarget,
     owner: Option<&'a mut dyn ContextOwner>,
+    interpolation_mode: InterpolationMode,
+    clip_depth: usize,
     ended: bool,
 }
 
@@ -196,6 +214,8 @@ impl<'a> DrawingContext<'a> {
             dwrite,
             target,
             owner,
+            interpolation_mode: InterpolationMode::Linear,
+            clip_depth: 0,
             ended: false,
         }
     }
@@ -209,6 +229,12 @@ impl<'a> DrawingContext<'a> {
             return Ok(());
         }
         self.ended = true;
+        while self.clip_depth > 0 {
+            unsafe {
+                self.target.PopAxisAlignedClip();
+            }
+            self.clip_depth -= 1;
+        }
         match self.owner.take() {
             Some(owner) => owner.end_draw(&self.target),
             None => {
@@ -326,6 +352,44 @@ impl<'a> DrawingContext<'a> {
             matrix.m31 as f64,
             matrix.m32 as f64,
         ))
+    }
+
+    pub fn clear(&mut self, color: Color) -> Result<()> {
+        unsafe {
+            self.target.Clear(Some(&color_f(color)));
+        }
+        Ok(())
+    }
+
+    pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
+        let rect = Rect::new(
+            rect.origin,
+            Size::new(rect.size.width.max(0.0), rect.size.height.max(0.0)),
+        );
+        unsafe {
+            self.target
+                .PushAxisAlignedClip(&rect_f(rect), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        }
+        self.clip_depth += 1;
+        Ok(())
+    }
+
+    pub fn pop_clip(&mut self) -> Result<()> {
+        if self.clip_depth > 0 {
+            unsafe {
+                self.target.PopAxisAlignedClip();
+            }
+            self.clip_depth -= 1;
+        }
+        Ok(())
+    }
+
+    pub fn interpolation_mode(&self) -> InterpolationMode {
+        self.interpolation_mode
+    }
+
+    pub fn set_interpolation_mode(&mut self, mode: InterpolationMode) {
+        self.interpolation_mode = mode;
     }
 
     pub fn draw_path(&mut self, pen: impl Pen, path: &DrawingPath) -> Result<()> {
@@ -499,7 +563,25 @@ impl<'a> DrawingContext<'a> {
     }
 
     pub fn create_image(&self, image: Cow<'_, DynamicImage>) -> Result<DrawingImage> {
-        DrawingImage::from_image(&self.target, image)
+        self.create_image_with_options(image, DrawingImageOptions::default())
+    }
+
+    pub fn create_image_with_options(
+        &self,
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_image_with_options(&self.target, image, options)
+    }
+
+    pub fn create_image_from_rgba_bytes(
+        &self,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<DrawingImage> {
+        DrawingImage::from_rgba_bytes(&self.target, width, height, pixels, options)
     }
 
     pub fn create_image_from_premultiplied_bgra8(
@@ -508,7 +590,13 @@ impl<'a> DrawingContext<'a> {
         height: u32,
         pixels: &[u8],
     ) -> Result<DrawingImage> {
-        DrawingImage::from_premultiplied_bgra8(&self.target, width, height, pixels)
+        DrawingImage::from_premultiplied_bgra8_with_options(
+            &self.target,
+            width,
+            height,
+            pixels,
+            DrawingImageOptions::default(),
+        )
     }
 
     pub fn draw_image(
@@ -517,15 +605,51 @@ impl<'a> DrawingContext<'a> {
         rect: Rect,
         clip: Option<BitmapRect>,
     ) -> Result<()> {
+        let bitmap = image.get_bitmap(&self.target)?;
+        let dest = rect_f(rect);
+        let clip = clip.map(bitmap_rect_f);
+        let src = clip.as_ref().map(|r| r as *const _);
         unsafe {
-            let clip = clip.map(bitmap_rect_f);
-            self.target.DrawBitmap(
-                &*image.get_bitmap(&self.target)?,
-                Some(&rect_f(rect)),
-                1.0,
-                D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                clip.as_ref().map(|r| r as *const _),
-            );
+            match self.interpolation_mode {
+                InterpolationMode::NearestNeighbor => {
+                    self.target.DrawBitmap(
+                        &*bitmap,
+                        Some(&dest),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                        src,
+                    );
+                }
+                InterpolationMode::Linear => {
+                    self.target.DrawBitmap(
+                        &*bitmap,
+                        Some(&dest),
+                        1.0,
+                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                        src,
+                    );
+                }
+                InterpolationMode::HighQuality => {
+                    if let Ok(dc) = self.target.cast::<ID2D1DeviceContext>() {
+                        dc.DrawBitmap(
+                            &*bitmap,
+                            Some(&dest),
+                            1.0,
+                            D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                            src,
+                            None,
+                        );
+                    } else {
+                        self.target.DrawBitmap(
+                            &*bitmap,
+                            Some(&dest),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            src,
+                        );
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -748,7 +872,8 @@ impl<B: Brush> Pen for BrushPen<B> {
 }
 
 pub struct DrawingImage {
-    bitmap: IWICBitmap,
+    size: BitmapSize,
+    bitmap: Option<IWICBitmap>,
     cache: RefCell<Option<DrawingImageCache>>,
 }
 
@@ -777,10 +902,18 @@ impl DrawingImage {
             lock.GetDataPointer(&mut size, &mut data)?;
             std::ptr::write_bytes(data, 0, size as usize);
         }
-        Self::from_bitmap(None, bitmap)
+        Self::from_bitmap(
+            None,
+            BitmapSize::new(width as usize, height as usize),
+            bitmap,
+        )
     }
 
-    fn from_image(target: &ID2D1RenderTarget, image: Cow<'_, DynamicImage>) -> Result<Self> {
+    fn from_image_with_options(
+        target: &ID2D1RenderTarget,
+        image: Cow<'_, DynamicImage>,
+        options: DrawingImageOptions,
+    ) -> Result<Self> {
         let image = match image {
             Cow::Owned(image) => image.into_rgba8(),
             Cow::Borrowed(image) => image.to_rgba8(),
@@ -788,7 +921,26 @@ impl DrawingImage {
         let (width, height) = image.dimensions();
         let mut pixels = image.into_raw();
         rgba8_to_pbgra8(&mut pixels);
-        Self::from_premultiplied_bgra8(target, width, height, &pixels)
+        Self::from_premultiplied_bgra8_with_options(target, width, height, &pixels, options)
+    }
+
+    fn from_rgba_bytes(
+        target: &ID2D1RenderTarget,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<Self> {
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
+        if width == 0 || height == 0 || pixels.len() < expected {
+            return Err(Error::from_hresult(E_INVALIDARG));
+        }
+        let mut pbgra = pixels[..expected].to_vec();
+        rgba8_to_pbgra8(&mut pbgra);
+        Self::from_premultiplied_bgra8_with_options(target, width, height, &pbgra, options)
     }
 
     /// Create a [`DrawingImage`] from premultiplied BGRA pixels.
@@ -798,19 +950,65 @@ impl DrawingImage {
         height: u32,
         pixels: &[u8],
     ) -> Result<Self> {
-        let bitmap = crate::runtime::with_wic_factory(|wic| unsafe {
-            wic.CreateBitmapFromMemory(
-                width,
-                height,
-                &GUID_WICPixelFormat32bppPBGRA,
-                width * 4,
-                pixels,
-            )
-        })?;
-        Self::from_bitmap(Some(target), bitmap)
+        Self::from_premultiplied_bgra8_with_options(
+            target,
+            width,
+            height,
+            pixels,
+            DrawingImageOptions::default(),
+        )
     }
 
-    fn from_bitmap(target: Option<&ID2D1RenderTarget>, bitmap: IWICBitmap) -> Result<Self> {
+    /// Create a [`DrawingImage`] from premultiplied BGRA pixels with explicit
+    /// allocation options.
+    pub fn from_premultiplied_bgra8_with_options(
+        target: &ID2D1RenderTarget,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
+        options: DrawingImageOptions,
+    ) -> Result<Self> {
+        let stride = width
+            .checked_mul(4)
+            .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
+        let expected = (stride as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| Error::from_hresult(E_INVALIDARG))?;
+        if width == 0 || height == 0 || pixels.len() < expected {
+            return Err(Error::from_hresult(E_INVALIDARG));
+        }
+        let pixels = &pixels[..expected];
+        let size = BitmapSize::new(width as usize, height as usize);
+        if options.retain_cpu_copy {
+            let bitmap = crate::runtime::with_wic_factory(|wic| unsafe {
+                wic.CreateBitmapFromMemory(
+                    width,
+                    height,
+                    &GUID_WICPixelFormat32bppPBGRA,
+                    stride,
+                    pixels,
+                )
+            })?;
+            Self::from_bitmap(Some(target), size, bitmap)
+        } else {
+            let d2d_bitmap =
+                Self::create_bitmap_from_memory(target, width, height, stride, pixels)?;
+            Ok(Self {
+                size,
+                bitmap: None,
+                cache: RefCell::new(Some(DrawingImageCache {
+                    target: target.clone(),
+                    bitmap: d2d_bitmap,
+                })),
+            })
+        }
+    }
+
+    fn from_bitmap(
+        target: Option<&ID2D1RenderTarget>,
+        size: BitmapSize,
+        bitmap: IWICBitmap,
+    ) -> Result<Self> {
         let cache = target
             .map(|target| -> Result<DrawingImageCache> {
                 Ok(DrawingImageCache {
@@ -820,28 +1018,54 @@ impl DrawingImage {
             })
             .transpose()?;
         Ok(Self {
-            bitmap,
+            size,
+            bitmap: Some(bitmap),
             cache: RefCell::new(cache),
         })
     }
 
-    fn create_bitmap(target: &ID2D1RenderTarget, bitmap: &IWICBitmap) -> Result<ID2D1Bitmap> {
+    fn bitmap_properties() -> D2D1_BITMAP_PROPERTIES {
         // Direct2D bitmap coordinates are DIPs, but winio measures images and
         // clip regions in pixels (like the other backends). A 96 DPI bitmap
         // has pixel-sized DIPs.
-        let prop = D2D1_BITMAP_PROPERTIES {
+        D2D1_BITMAP_PROPERTIES {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
                 alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
             },
             dpiX: 96.0,
             dpiY: 96.0,
-        };
+        }
+    }
+
+    fn create_bitmap(target: &ID2D1RenderTarget, bitmap: &IWICBitmap) -> Result<ID2D1Bitmap> {
+        let prop = Self::bitmap_properties();
         unsafe { target.CreateBitmapFromWicBitmap(&**bitmap, Some(&prop)) }
     }
 
+    fn create_bitmap_from_memory(
+        target: &ID2D1RenderTarget,
+        width: u32,
+        height: u32,
+        stride: u32,
+        pixels: &[u8],
+    ) -> Result<ID2D1Bitmap> {
+        let prop = Self::bitmap_properties();
+        unsafe {
+            target.CreateBitmap(
+                D2D_SIZE_U { width, height },
+                Some(pixels.as_ptr().cast()),
+                stride,
+                &prop,
+            )
+        }
+    }
+
     fn recreate(&self, target: &ID2D1RenderTarget) -> Result<()> {
-        let bitmap = Self::create_bitmap(target, &self.bitmap)?;
+        let Some(wic) = &self.bitmap else {
+            return Err(Error::from_hresult(D2DERR_RECREATE_TARGET));
+        };
+        let bitmap = Self::create_bitmap(target, wic)?;
         *self.cache.borrow_mut() = Some(DrawingImageCache {
             target: target.clone(),
             bitmap,
@@ -865,6 +1089,10 @@ impl DrawingImage {
     }
 
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
+        let wic = self
+            .bitmap
+            .as_ref()
+            .ok_or_else(|| Error::from_hresult(E_NOTIMPL))?;
         let prop = D2D1_RENDER_TARGET_PROPERTIES {
             r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
             pixelFormat: D2D1_PIXEL_FORMAT {
@@ -878,7 +1106,7 @@ impl DrawingImage {
         };
         let d2d = d2d1_factory()?;
         let dwrite = dwrite_factory()?;
-        let target = unsafe { d2d.CreateWicBitmapRenderTarget(&self.bitmap, &prop)? };
+        let target = unsafe { d2d.CreateWicBitmapRenderTarget(wic, &prop)? };
         // The cached D2D bitmap no longer matches the WIC bitmap content.
         *self.cache.borrow_mut() = None;
         Ok(DrawingContext::new(
@@ -891,20 +1119,27 @@ impl DrawingImage {
 
     /// Copy the premultiplied BGRA pixels into `buffer`.
     pub fn copy_pixels(&self, buffer: &mut [u8]) -> Result<()> {
-        let (width, _) = self.dimensions()?;
+        let wic = self
+            .bitmap
+            .as_ref()
+            .ok_or_else(|| Error::from_hresult(E_NOTIMPL))?;
+        let width = self.size.width as u32;
         unsafe {
-            self.bitmap
-                .CopyPixels(None, width * 4, buffer.len() as u32, buffer.as_mut_ptr())?;
+            wic.CopyPixels(None, width * 4, buffer.len() as u32, buffer.as_mut_ptr())?;
         }
         Ok(())
     }
 
     pub fn to_dynamic_image(&self) -> Result<DynamicImage> {
-        let (width, height) = self.dimensions()?;
+        let wic = self
+            .bitmap
+            .as_ref()
+            .ok_or_else(|| Error::from_hresult(E_NOTIMPL))?;
+        let width = self.size.width as u32;
+        let height = self.size.height as u32;
         let mut pixels = vec![0; (width * height * 4) as usize];
         unsafe {
-            self.bitmap
-                .CopyPixels(None, width * 4, pixels.len() as u32, pixels.as_mut_ptr())?;
+            wic.CopyPixels(None, width * 4, pixels.len() as u32, pixels.as_mut_ptr())?;
         }
         pbgra8_to_rgba8(&mut pixels);
         Ok(DynamicImage::ImageRgba8(
@@ -913,15 +1148,7 @@ impl DrawingImage {
     }
 
     pub fn size(&self) -> Result<BitmapSize> {
-        let (width, height) = self.dimensions()?;
-        Ok(BitmapSize::new(width as usize, height as usize))
-    }
-
-    fn dimensions(&self) -> Result<(u32, u32)> {
-        let mut width = 0;
-        let mut height = 0;
-        unsafe { self.bitmap.GetSize(&mut width, &mut height)? };
-        Ok((width, height))
+        Ok(self.size)
     }
 }
 
