@@ -35,6 +35,9 @@ pub use combo_box::*;
 mod list_box;
 pub use list_box::*;
 
+mod tree_view;
+pub use tree_view::*;
+
 mod scroll_bar;
 pub use scroll_bar::*;
 

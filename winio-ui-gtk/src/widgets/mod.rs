@@ -111,6 +111,9 @@ pub use combo_box::*;
 mod list_box;
 pub use list_box::*;
 
+mod tree_view;
+pub use tree_view::*;
+
 mod check_box;
 pub use check_box::*;
 

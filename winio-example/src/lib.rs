@@ -24,6 +24,7 @@ pub struct MainModel {
     dialogs_popovers: Child<DialogsPopoversPage>,
     splitter: Child<SplitterPage>,
     control_polish: Child<ControlPolishPage>,
+    tree_view: Child<TreeViewPage>,
     fs: Child<FsPage>,
     net: Child<NetPage>,
     gallery: Child<GalleryPage>,
@@ -113,6 +114,7 @@ impl Component for MainModel {
             dialogs_popovers: DialogsPopoversPage = ((&*tabview, window.as_window())),
             splitter: SplitterPage = (&*tabview),
             control_polish: ControlPolishPage = (&*tabview),
+            tree_view: TreeViewPage = (&*tabview),
             #[cfg(feature = "compio-compat")]
             fs: FsPage = (&*tabview),
             #[cfg(not(feature = "compio-compat"))]
@@ -186,6 +188,7 @@ impl Component for MainModel {
             dialogs_popovers,
             splitter,
             control_polish,
+            tree_view,
             fs,
             net,
             gallery,
@@ -233,6 +236,7 @@ impl Component for MainModel {
                 },
                 self.splitter => {},
                 self.control_polish => {},
+                self.tree_view => {},
                 self.fs => {
                     #[cfg(feature = "compio-compat")]
                     FsPageEvent::ChooseFile => MainMessage::ChooseFile,
@@ -296,6 +300,7 @@ impl Component for MainModel {
             Box::pin(self.dialogs_popovers.update()),
             Box::pin(self.splitter.update()),
             Box::pin(self.control_polish.update()),
+            Box::pin(self.tree_view.update()),
             Box::pin(self.fs.update()),
             Box::pin(self.net.update()),
             Box::pin(self.gallery.update()),
@@ -558,16 +563,17 @@ impl Component for MainModel {
                 3 => self.dialogs_popovers.render()?,
                 4 => self.splitter.render()?,
                 5 => self.control_polish.render()?,
-                6 => self.fs.render()?,
-                7 => self.net.render()?,
-                8 => self.gallery.render()?,
-                9 => self.scroll.render()?,
-                10 => self.plotters.render()?,
-                11 => self.wgpu.render()?,
-                12 => self.media.render()?,
-                13 => self.webview.render()?,
-                14 => self.markdown.render()?,
-                15 => self.clipboard.render()?,
+                6 => self.tree_view.render()?,
+                7 => self.fs.render()?,
+                8 => self.net.render()?,
+                9 => self.gallery.render()?,
+                10 => self.scroll.render()?,
+                11 => self.plotters.render()?,
+                12 => self.wgpu.render()?,
+                13 => self.media.render()?,
+                14 => self.webview.render()?,
+                15 => self.markdown.render()?,
+                16 => self.clipboard.render()?,
                 _ => {}
             }
         }

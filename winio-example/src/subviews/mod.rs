@@ -22,6 +22,9 @@ pub use splitter::*;
 mod control_polish;
 pub use control_polish::*;
 
+mod tree_view;
+pub use tree_view::*;
+
 mod menu_bar;
 pub use menu_bar::*;
 

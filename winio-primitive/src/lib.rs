@@ -40,3 +40,6 @@ pub use splitter::*;
 
 mod scroll;
 pub use scroll::*;
+
+mod tree;
+pub use tree::*;

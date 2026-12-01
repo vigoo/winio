@@ -27,6 +27,9 @@ pub use picture::*;
 mod list_box;
 pub use list_box::*;
 
+mod tree_view;
+pub use tree_view::*;
+
 #[cfg(feature = "media")]
 mod media;
 #[cfg(feature = "media")]

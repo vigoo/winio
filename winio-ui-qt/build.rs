@@ -65,6 +65,7 @@ fn main() {
             "src/widgets/progress",
             "src/widgets/combo_box",
             "src/widgets/list_box",
+            "src/widgets/tree_view",
             "src/widgets/scroll_bar",
             "src/widgets/scroll_view",
             "src/widgets/splitter",
