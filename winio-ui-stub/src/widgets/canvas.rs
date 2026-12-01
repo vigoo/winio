@@ -116,6 +116,21 @@ impl Canvas {
     pub async fn wait_context_menu(&self) -> Point {
         not_impl()
     }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, _initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        not_impl()
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, _update: accesskit::TreeUpdate) -> Result<()> {
+        not_impl()
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        not_impl()
+    }
 }
 
 winio_handle::impl_as_widget!(Canvas, handle);

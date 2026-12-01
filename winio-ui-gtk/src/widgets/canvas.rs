@@ -6,8 +6,19 @@ use std::{
     mem::size_of,
     rc::Rc,
 };
+#[cfg(feature = "accessibility")]
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    rc::Weak,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
 
 use compio_log::error;
+#[cfg(feature = "accessibility")]
+use gtk4::prelude::DrawingAreaExt;
 use gtk4::{
     EventControllerFocus, EventControllerMotion, EventControllerScroll, EventControllerScrollFlags,
     GestureClick,
@@ -43,6 +54,174 @@ use crate::{
     widgets::Widget,
 };
 
+#[cfg(feature = "accessibility")]
+struct A11yTreeSnapshot {
+    nodes: HashMap<accesskit::NodeId, accesskit::Node>,
+    tree: accesskit::TreeInfo,
+    tree_id: accesskit::TreeId,
+    focus: accesskit::NodeId,
+}
+
+#[cfg(feature = "accessibility")]
+impl A11yTreeSnapshot {
+    fn from_initial(update: &accesskit::TreeUpdate) -> Self {
+        let root_id = update
+            .tree
+            .as_ref()
+            .map(|t| t.root)
+            .or_else(|| update.nodes.first().map(|(id, _)| *id))
+            .unwrap_or(update.focus);
+        let mut snap = Self {
+            nodes: HashMap::new(),
+            tree: update
+                .tree
+                .clone()
+                .unwrap_or_else(|| accesskit::TreeInfo::new(root_id)),
+            tree_id: update.tree_id,
+            focus: update.focus,
+        };
+        snap.apply(update);
+        snap
+    }
+
+    fn apply(&mut self, update: &accesskit::TreeUpdate) {
+        if let Some(tree) = &update.tree {
+            self.tree = tree.clone();
+        }
+        self.tree_id = update.tree_id;
+        self.focus = update.focus;
+        for (id, node) in &update.nodes {
+            self.nodes.insert(*id, node.clone());
+        }
+        let mut reachable = HashSet::new();
+        let mut stack = vec![self.tree.root];
+        while let Some(id) = stack.pop() {
+            if reachable.insert(id)
+                && let Some(node) = self.nodes.get(&id)
+            {
+                stack.extend(node.children().iter().copied());
+            }
+        }
+        self.nodes.retain(|id, _| reachable.contains(id));
+    }
+
+    fn to_full_update(&self) -> accesskit::TreeUpdate {
+        accesskit::TreeUpdate {
+            nodes: self
+                .nodes
+                .iter()
+                .map(|(id, node)| (*id, node.clone()))
+                .collect(),
+            tree: Some(self.tree.clone()),
+            tree_id: self.tree_id,
+            focus: self.focus,
+        }
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct GtkA11yBridge {
+    id: u64,
+    alive: AtomicBool,
+    pending: Mutex<VecDeque<accesskit::ActionRequest>>,
+    snapshot: Mutex<A11yTreeSnapshot>,
+}
+
+#[cfg(feature = "accessibility")]
+type GtkA11yCallbackEntry = (Arc<GtkA11yBridge>, Weak<Callback<accesskit::ActionRequest>>);
+
+#[cfg(feature = "accessibility")]
+thread_local! {
+    static GTK_A11Y_CALLBACKS: RefCell<HashMap<u64, GtkA11yCallbackEntry>> =
+        RefCell::new(HashMap::new());
+}
+
+#[cfg(feature = "accessibility")]
+fn next_gtk_a11y_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(feature = "accessibility")]
+fn drain_gtk_a11y_actions(id: u64) {
+    let entry = GTK_A11Y_CALLBACKS.with(|map| map.borrow().get(&id).cloned());
+    let Some((bridge, cb_weak)) = entry else {
+        return;
+    };
+    let Some(cb) = cb_weak.upgrade() else {
+        return;
+    };
+    let actions: Vec<_> = bridge
+        .pending
+        .lock()
+        .map(|mut q| q.drain(..).collect())
+        .unwrap_or_default();
+    for req in actions {
+        if !bridge.alive.load(Ordering::Acquire) {
+            break;
+        }
+        cb.signal::<GlobalRuntime>(req);
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct GtkA11yActivationHandler {
+    bridge: Arc<GtkA11yBridge>,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActivationHandler for GtkA11yActivationHandler {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        self.bridge
+            .snapshot
+            .lock()
+            .ok()
+            .map(|snap| snap.to_full_update())
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct GtkA11yActionHandler {
+    bridge: Arc<GtkA11yBridge>,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActionHandler for GtkA11yActionHandler {
+    fn do_action(&mut self, request: accesskit::ActionRequest) {
+        if !self.bridge.alive.load(Ordering::Acquire) {
+            return;
+        }
+        if let Ok(mut queue) = self.bridge.pending.lock() {
+            queue.push_back(request);
+        }
+        let id = self.bridge.id;
+        gtk4::glib::MainContext::default().invoke(move || {
+            drain_gtk_a11y_actions(id);
+        });
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct GtkA11yDeactivationHandler;
+
+#[cfg(feature = "accessibility")]
+impl accesskit::DeactivationHandler for GtkA11yDeactivationHandler {
+    fn deactivate_accessibility(&mut self) {}
+}
+
+#[cfg(feature = "accessibility")]
+struct GtkA11y {
+    adapter: accesskit_unix::Adapter,
+    bridge: Arc<GtkA11yBridge>,
+}
+
+#[cfg(feature = "accessibility")]
+impl std::fmt::Debug for GtkA11y {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GtkA11y").finish_non_exhaustive()
+    }
+}
+
 /// Shared implementation of the canvases.
 ///
 /// It owns the widget that receives the input events and the handle that
@@ -59,9 +238,25 @@ pub(crate) struct CanvasImpl {
     on_focus_in: Rc<Callback<()>>,
     on_focus_out: Rc<Callback<()>>,
     on_context_menu: Rc<Callback<Point>>,
+    #[cfg(feature = "accessibility")]
+    on_a11y_action: Rc<Callback<accesskit::ActionRequest>>,
+    #[cfg(feature = "accessibility")]
+    a11y: Rc<RefCell<Option<GtkA11y>>>,
     keyboard: Keyboard,
     area: gtk4::DrawingArea,
     handle: Widget,
+}
+
+#[cfg(feature = "accessibility")]
+impl Drop for CanvasImpl {
+    fn drop(&mut self) {
+        if let Some(a11y) = self.a11y.borrow_mut().take() {
+            a11y.bridge.alive.store(false, Ordering::Release);
+            GTK_A11Y_CALLBACKS.with(|map| {
+                map.borrow_mut().remove(&a11y.bridge.id);
+            });
+        }
+    }
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -187,22 +382,61 @@ impl CanvasImpl {
         });
         area.add_controller(controller);
 
+        #[cfg(feature = "accessibility")]
+        let on_a11y_action = Rc::new(Callback::new());
+        #[cfg(feature = "accessibility")]
+        let a11y: Rc<RefCell<Option<GtkA11y>>> = Rc::new(RefCell::new(None));
+
         let controller = EventControllerFocus::new();
         controller.connect_enter({
             let on_focus_in = on_focus_in.clone();
+            #[cfg(feature = "accessibility")]
+            let a11y = a11y.clone();
             move |_| {
+                #[cfg(feature = "accessibility")]
+                if let Some(a) = a11y.borrow_mut().as_mut() {
+                    a.adapter.update_window_focus_state(true);
+                }
                 on_focus_in.signal::<GlobalRuntime>(());
             }
         });
         controller.connect_leave({
             let on_focus_out = on_focus_out.clone();
             let pressed_keys = keyboard.pressed_keys();
+            #[cfg(feature = "accessibility")]
+            let a11y = a11y.clone();
             move |_| {
                 pressed_keys.borrow_mut().clear();
+                #[cfg(feature = "accessibility")]
+                if let Some(a) = a11y.borrow_mut().as_mut() {
+                    a.adapter.update_window_focus_state(false);
+                }
                 on_focus_out.signal::<GlobalRuntime>(());
             }
         });
         area.add_controller(controller);
+
+        #[cfg(feature = "accessibility")]
+        area.connect_resize({
+            let a11y = a11y.clone();
+            move |area, width, height| {
+                if let Some(a) = a11y.borrow_mut().as_mut() {
+                    let scale = area
+                        .native()
+                        .and_then(|n| n.surface())
+                        .map(|s| s.scale())
+                        .filter(|s| s.is_finite() && *s > 0.0)
+                        .unwrap_or_else(|| area.scale_factor().max(1) as f64);
+                    let bounds = accesskit::Rect {
+                        x0: 0.0,
+                        y0: 0.0,
+                        x1: (width.max(0) as f64) * scale,
+                        y1: (height.max(0) as f64) * scale,
+                    };
+                    a.adapter.set_root_window_bounds(bounds, bounds);
+                }
+            }
+        });
 
         Ok(Self {
             on_move,
@@ -214,6 +448,10 @@ impl CanvasImpl {
             on_focus_in,
             on_focus_out,
             on_context_menu,
+            #[cfg(feature = "accessibility")]
+            on_a11y_action,
+            #[cfg(feature = "accessibility")]
+            a11y,
             keyboard,
             area,
             handle,
@@ -230,11 +468,25 @@ impl CanvasImpl {
 
     pub fn loc(&self) -> Result<Point>;
 
-    pub fn set_loc(&mut self, p: Point) -> Result<()>;
+    pub fn set_loc(&mut self, p: Point) -> Result<()> {
+        self.handle.set_loc(p)?;
+        #[cfg(feature = "accessibility")]
+        if let Some(a11y) = self.a11y.borrow_mut().as_mut() {
+            self.sync_a11y_bounds(&mut a11y.adapter);
+        }
+        Ok(())
+    }
 
     pub fn size(&self) -> Result<Size>;
 
-    pub fn set_size(&mut self, s: Size) -> Result<()>;
+    pub fn set_size(&mut self, s: Size) -> Result<()> {
+        self.handle.set_size(s)?;
+        #[cfg(feature = "accessibility")]
+        if let Some(a11y) = self.a11y.borrow_mut().as_mut() {
+            self.sync_a11y_bounds(&mut a11y.adapter);
+        }
+        Ok(())
+    }
 
     pub fn tooltip(&self) -> Result<String>;
 
@@ -335,6 +587,66 @@ impl CanvasImpl {
 
     pub async fn wait_context_menu(&self) -> Point {
         self.on_context_menu.wait().await
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn sync_a11y_bounds(&self, adapter: &mut accesskit_unix::Adapter) {
+        let scale = self.scale_factor().unwrap_or(1.0);
+        let bounds = accesskit::Rect {
+            x0: 0.0,
+            y0: 0.0,
+            x1: (self.area.width().max(0) as f64) * scale,
+            y1: (self.area.height().max(0) as f64) * scale,
+        };
+        adapter.set_root_window_bounds(bounds, bounds);
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        if self.a11y.borrow().is_some() {
+            return self.update_accessibility(initial_tree);
+        }
+        let id = next_gtk_a11y_id();
+        let bridge = Arc::new(GtkA11yBridge {
+            id,
+            alive: AtomicBool::new(true),
+            pending: Mutex::new(VecDeque::new()),
+            snapshot: Mutex::new(A11yTreeSnapshot::from_initial(&initial_tree)),
+        });
+        GTK_A11Y_CALLBACKS.with(|map| {
+            map.borrow_mut()
+                .insert(id, (bridge.clone(), Rc::downgrade(&self.on_a11y_action)));
+        });
+        let mut adapter = accesskit_unix::Adapter::new(
+            GtkA11yActivationHandler {
+                bridge: bridge.clone(),
+            },
+            GtkA11yActionHandler {
+                bridge: bridge.clone(),
+            },
+            GtkA11yDeactivationHandler,
+        );
+        self.sync_a11y_bounds(&mut adapter);
+        adapter.update_window_focus_state(self.area.has_focus());
+        *self.a11y.borrow_mut() = Some(GtkA11y { adapter, bridge });
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        if let Some(a11y) = self.a11y.borrow_mut().as_mut() {
+            if let Ok(mut snap) = a11y.bridge.snapshot.lock() {
+                snap.apply(&update);
+            }
+            self.sync_a11y_bounds(&mut a11y.adapter);
+            a11y.adapter.update_if_active(|| update);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        self.on_a11y_action.wait().await
     }
 }
 
@@ -462,6 +774,21 @@ impl Canvas {
 
     pub async fn wait_context_menu(&self) -> Point {
         self.handle.wait_context_menu().await
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        self.handle.enable_accessibility(initial_tree)
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        self.handle.update_accessibility(update)
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        self.handle.wait_accessibility_action().await
     }
 }
 

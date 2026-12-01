@@ -1,4 +1,13 @@
 use std::{borrow::Cow, cell::RefCell, mem::MaybeUninit, pin::Pin};
+#[cfg(feature = "accessibility")]
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    rc::{Rc, Weak},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
 
 use compio_log::error;
 use cxx::{ExternType, UniquePtr, type_id};
@@ -20,6 +29,178 @@ use crate::{
     widgets::Widget,
 };
 
+#[cfg(feature = "accessibility")]
+struct A11yTreeSnapshot {
+    nodes: HashMap<accesskit::NodeId, accesskit::Node>,
+    tree: accesskit::TreeInfo,
+    tree_id: accesskit::TreeId,
+    focus: accesskit::NodeId,
+}
+
+#[cfg(feature = "accessibility")]
+impl A11yTreeSnapshot {
+    fn from_initial(update: &accesskit::TreeUpdate) -> Self {
+        let root_id = update
+            .tree
+            .as_ref()
+            .map(|t| t.root)
+            .or_else(|| update.nodes.first().map(|(id, _)| *id))
+            .unwrap_or(update.focus);
+        let mut snap = Self {
+            nodes: HashMap::new(),
+            tree: update
+                .tree
+                .clone()
+                .unwrap_or_else(|| accesskit::TreeInfo::new(root_id)),
+            tree_id: update.tree_id,
+            focus: update.focus,
+        };
+        snap.apply(update);
+        snap
+    }
+
+    fn apply(&mut self, update: &accesskit::TreeUpdate) {
+        if let Some(tree) = &update.tree {
+            self.tree = tree.clone();
+        }
+        self.tree_id = update.tree_id;
+        self.focus = update.focus;
+        for (id, node) in &update.nodes {
+            self.nodes.insert(*id, node.clone());
+        }
+        let mut reachable = HashSet::new();
+        let mut stack = vec![self.tree.root];
+        while let Some(id) = stack.pop() {
+            if reachable.insert(id)
+                && let Some(node) = self.nodes.get(&id)
+            {
+                stack.extend(node.children().iter().copied());
+            }
+        }
+        self.nodes.retain(|id, _| reachable.contains(id));
+    }
+
+    fn to_full_update(&self) -> accesskit::TreeUpdate {
+        accesskit::TreeUpdate {
+            nodes: self
+                .nodes
+                .iter()
+                .map(|(id, node)| (*id, node.clone()))
+                .collect(),
+            tree: Some(self.tree.clone()),
+            tree_id: self.tree_id,
+            focus: self.focus,
+        }
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct QtA11yBridge {
+    id: u64,
+    alive: AtomicBool,
+    pending: Mutex<VecDeque<accesskit::ActionRequest>>,
+    snapshot: Mutex<A11yTreeSnapshot>,
+}
+
+#[cfg(feature = "accessibility")]
+type QtA11yCallbackEntry = (Arc<QtA11yBridge>, Weak<Callback<accesskit::ActionRequest>>);
+
+#[cfg(feature = "accessibility")]
+thread_local! {
+    static QT_A11Y_CALLBACKS: RefCell<HashMap<u64, QtA11yCallbackEntry>> =
+        RefCell::new(HashMap::new());
+}
+
+#[cfg(feature = "accessibility")]
+fn next_qt_a11y_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(feature = "accessibility")]
+fn drain_qt_a11y_actions(id: u64) {
+    let entry = QT_A11Y_CALLBACKS.with(|map| map.borrow().get(&id).cloned());
+    let Some((bridge, cb_weak)) = entry else {
+        return;
+    };
+    let Some(cb) = cb_weak.upgrade() else {
+        return;
+    };
+    let actions: Vec<_> = bridge
+        .pending
+        .lock()
+        .map(|mut q| q.drain(..).collect())
+        .unwrap_or_default();
+    for req in actions {
+        if !bridge.alive.load(Ordering::Acquire) {
+            break;
+        }
+        cb.signal::<GlobalRuntime>(req);
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct QtA11yActivationHandler {
+    bridge: Arc<QtA11yBridge>,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActivationHandler for QtA11yActivationHandler {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        self.bridge
+            .snapshot
+            .lock()
+            .ok()
+            .map(|snap| snap.to_full_update())
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct QtA11yActionHandler {
+    bridge: Arc<QtA11yBridge>,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActionHandler for QtA11yActionHandler {
+    fn do_action(&mut self, request: accesskit::ActionRequest) {
+        if !self.bridge.alive.load(Ordering::Acquire) {
+            return;
+        }
+        if let Ok(mut queue) = self.bridge.pending.lock() {
+            queue.push_back(request);
+        }
+        ffi::canvas_post_a11y_wake(drain_qt_a11y_actions, self.bridge.id);
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct QtA11yDeactivationHandler;
+
+#[cfg(feature = "accessibility")]
+impl accesskit::DeactivationHandler for QtA11yDeactivationHandler {
+    fn deactivate_accessibility(&mut self) {}
+}
+
+#[cfg(feature = "accessibility")]
+struct QtA11y {
+    adapter: accesskit_unix::Adapter,
+    bridge: Arc<QtA11yBridge>,
+}
+
+#[cfg(feature = "accessibility")]
+impl std::fmt::Debug for QtA11y {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QtA11y").finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
+struct FocusHook {
+    callback: Callback<()>,
+    #[cfg(feature = "accessibility")]
+    a11y: Rc<RefCell<Option<QtA11y>>>,
+}
+
 #[derive(Debug)]
 pub struct Canvas {
     on_move: Box<Callback<MouseMoveEvent>>,
@@ -31,10 +212,29 @@ pub struct Canvas {
     on_key_down: Box<Callback<KeyEvent>>,
     on_key_up: Box<Callback<KeyEvent>>,
     on_key_char: Box<KeyCharCallback>,
-    on_focus_in: Box<Callback<()>>,
-    on_focus_out: Box<Callback<()>>,
+    on_focus_in: Box<FocusHook>,
+    on_focus_out: Box<FocusHook>,
     on_context_menu: Box<Callback<Point>>,
+    #[cfg(feature = "accessibility")]
+    on_a11y_action: Rc<Callback<accesskit::ActionRequest>>,
+    #[cfg(feature = "accessibility")]
+    a11y: Rc<RefCell<Option<QtA11y>>>,
     widget: Widget<ffi::QWidget>,
+}
+
+impl Drop for Canvas {
+    fn drop(&mut self) {
+        if self.widget.is_alive() {
+            let _ = ffi::canvas_disconnect(self.widget.pin_mut());
+        }
+        #[cfg(feature = "accessibility")]
+        if let Some(a11y) = self.a11y.borrow_mut().take() {
+            a11y.bridge.alive.store(false, Ordering::Release);
+            QT_A11Y_CALLBACKS.with(|map| {
+                map.borrow_mut().remove(&a11y.bridge.id);
+            });
+        }
+    }
 }
 
 #[inherit_methods(from = "self.widget")]
@@ -51,8 +251,20 @@ impl Canvas {
         let on_key_down = Box::new(Callback::new());
         let on_key_up = Box::new(Callback::new());
         let on_key_char = Box::<KeyCharCallback>::default();
-        let on_focus_in = Box::new(Callback::new());
-        let on_focus_out = Box::new(Callback::new());
+        #[cfg(feature = "accessibility")]
+        let a11y = Rc::new(RefCell::new(None));
+        #[cfg(feature = "accessibility")]
+        let on_a11y_action = Rc::new(Callback::new());
+        let on_focus_in = Box::new(FocusHook {
+            callback: Callback::new(),
+            #[cfg(feature = "accessibility")]
+            a11y: a11y.clone(),
+        });
+        let on_focus_out = Box::new(FocusHook {
+            callback: Callback::new(),
+            #[cfg(feature = "accessibility")]
+            a11y: a11y.clone(),
+        });
         let on_context_menu = Box::new(Callback::new());
         unsafe {
             ffi::canvas_register_move_event(
@@ -129,6 +341,10 @@ impl Canvas {
             on_focus_in,
             on_focus_out,
             on_context_menu,
+            #[cfg(feature = "accessibility")]
+            on_a11y_action,
+            #[cfg(feature = "accessibility")]
+            a11y,
             widget: Widget::new(widget)?,
         })
     }
@@ -143,11 +359,25 @@ impl Canvas {
 
     pub fn loc(&self) -> Result<Point>;
 
-    pub fn set_loc(&mut self, p: Point) -> Result<()>;
+    pub fn set_loc(&mut self, p: Point) -> Result<()> {
+        self.widget.set_loc(p)?;
+        #[cfg(feature = "accessibility")]
+        if let Some(a11y) = self.a11y.borrow_mut().as_mut() {
+            self.sync_a11y_bounds(&mut a11y.adapter);
+        }
+        Ok(())
+    }
 
     pub fn size(&self) -> Result<Size>;
 
-    pub fn set_size(&mut self, s: Size) -> Result<()>;
+    pub fn set_size(&mut self, s: Size) -> Result<()> {
+        self.widget.set_size(s)?;
+        #[cfg(feature = "accessibility")]
+        if let Some(a11y) = self.a11y.borrow_mut().as_mut() {
+            self.sync_a11y_bounds(&mut a11y.adapter);
+        }
+        Ok(())
+    }
 
     pub fn tooltip(&self) -> Result<String>;
 
@@ -258,16 +488,24 @@ impl Canvas {
     }
 
     fn on_focus_in(c: *const u8) {
-        let c = c as *const Callback<()>;
+        let c = c as *const FocusHook;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(());
+            #[cfg(feature = "accessibility")]
+            if let Some(a11y) = c.a11y.borrow_mut().as_mut() {
+                a11y.adapter.update_window_focus_state(true);
+            }
+            c.callback.signal::<GlobalRuntime>(());
         }
     }
 
     fn on_focus_out(c: *const u8) {
-        let c = c as *const Callback<()>;
+        let c = c as *const FocusHook;
         if let Some(c) = unsafe { c.as_ref() } {
-            c.signal::<GlobalRuntime>(());
+            #[cfg(feature = "accessibility")]
+            if let Some(a11y) = c.a11y.borrow_mut().as_mut() {
+                a11y.adapter.update_window_focus_state(false);
+            }
+            c.callback.signal::<GlobalRuntime>(());
         }
     }
 
@@ -319,15 +557,76 @@ impl Canvas {
     }
 
     pub async fn wait_focus_in(&self) {
-        self.on_focus_in.wait().await
+        self.on_focus_in.callback.wait().await
     }
 
     pub async fn wait_focus_out(&self) {
-        self.on_focus_out.wait().await
+        self.on_focus_out.callback.wait().await
     }
 
     pub async fn wait_context_menu(&self) -> Point {
         self.on_context_menu.wait().await
+    }
+
+    #[cfg(feature = "accessibility")]
+    fn sync_a11y_bounds(&self, adapter: &mut accesskit_unix::Adapter) {
+        if let Ok(rc) = ffi::canvas_global_bounds(self.widget.as_ref()) {
+            let bounds = accesskit::Rect {
+                x0: rc.0.origin.x,
+                y0: rc.0.origin.y,
+                x1: rc.0.origin.x + rc.0.size.width,
+                y1: rc.0.origin.y + rc.0.size.height,
+            };
+            adapter.set_root_window_bounds(bounds, bounds);
+        }
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        if self.a11y.borrow().is_some() {
+            return self.update_accessibility(initial_tree);
+        }
+        let id = next_qt_a11y_id();
+        let bridge = Arc::new(QtA11yBridge {
+            id,
+            alive: AtomicBool::new(true),
+            pending: Mutex::new(VecDeque::new()),
+            snapshot: Mutex::new(A11yTreeSnapshot::from_initial(&initial_tree)),
+        });
+        QT_A11Y_CALLBACKS.with(|map| {
+            map.borrow_mut()
+                .insert(id, (bridge.clone(), Rc::downgrade(&self.on_a11y_action)));
+        });
+        let mut adapter = accesskit_unix::Adapter::new(
+            QtA11yActivationHandler {
+                bridge: bridge.clone(),
+            },
+            QtA11yActionHandler {
+                bridge: bridge.clone(),
+            },
+            QtA11yDeactivationHandler,
+        );
+        self.sync_a11y_bounds(&mut adapter);
+        adapter.update_window_focus_state(self.is_focused().unwrap_or(false));
+        *self.a11y.borrow_mut() = Some(QtA11y { adapter, bridge });
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        if let Some(a11y) = self.a11y.borrow_mut().as_mut() {
+            if let Ok(mut snap) = a11y.bridge.snapshot.lock() {
+                snap.apply(&update);
+            }
+            self.sync_a11y_bounds(&mut a11y.adapter);
+            a11y.adapter.update_if_active(|| update);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        self.on_a11y_action.wait().await
     }
 }
 
@@ -1102,6 +1401,11 @@ mod ffi {
             callback: unsafe fn(*const u8, f64, f64),
             data: *const u8,
         ) -> Result<()>;
+        fn canvas_disconnect(w: Pin<&mut QWidget>) -> Result<()>;
+        #[allow(dead_code)]
+        fn canvas_global_bounds(w: &QWidget) -> Result<QRectF>;
+        #[allow(dead_code)]
+        fn canvas_post_a11y_wake(callback: fn(u64), id: u64);
 
         type QPainter;
         type QColor = super::QColor;

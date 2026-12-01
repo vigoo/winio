@@ -35,6 +35,7 @@ send_wrapper = { workspace = true }
 time = { workspace = true, optional = true }
 
 wgpu = { workspace = true, optional = true, features = ["dx12"] }
+accesskit = { workspace = true, optional = true }
 
 winui3 = { workspace = true, features = [
     "UI_Composition",
@@ -83,6 +84,7 @@ media = ["windows/Media_Core", "dep:percent-encoding"]
 webview = ["winui3/Web_WebView2_Core", "dep:cookie", "dep:time"]
 compio-compat = ["compio/compat-futures"]
 wgpu = ["dep:wgpu", "dep:winio-wgpu"]
+accessibility = ["dep:accesskit"]
 
 # Use CBS WinUI3 shipped with Windows
 enable-cbs = []

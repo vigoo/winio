@@ -33,6 +33,7 @@ slab = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["metal"] }
+accesskit = { workspace = true, optional = true }
 
 block2 = { workspace = true }
 dispatch2 = "0.3"
@@ -65,5 +66,6 @@ webview = [
 ]
 wgpu = ["dep:wgpu", "dep:winio-wgpu"]
 compio-compat = ["compio/compat-futures", "compio/fs"]
+accessibility = ["dep:accesskit"]
 
 objc-static = ["winio-ui-apple-common/objc-static"]

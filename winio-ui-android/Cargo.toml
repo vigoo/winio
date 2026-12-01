@@ -45,9 +45,11 @@ rustix = { version = "1", features = ["time"] }
 thiserror = { workspace = true }
 time = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["vulkan"] }
+accesskit = { workspace = true, optional = true }
 
 [features]
 media = []
 webview = ["dep:cookie", "dep:time"]
 wgpu = ["dep:wgpu", "dep:winio-wgpu"]
 compio-compat = ["compio/compat", "compio/fs"]
+accessibility = ["dep:accesskit"]

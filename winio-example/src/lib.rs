@@ -25,6 +25,7 @@ pub struct MainModel {
     splitter: Child<SplitterPage>,
     control_polish: Child<ControlPolishPage>,
     tree_view: Child<TreeViewPage>,
+    canvas_a11y: Child<CanvasA11yPage>,
     fs: Child<FsPage>,
     net: Child<NetPage>,
     gallery: Child<GalleryPage>,
@@ -115,6 +116,10 @@ impl Component for MainModel {
             splitter: SplitterPage = (&*tabview),
             control_polish: ControlPolishPage = (&*tabview),
             tree_view: TreeViewPage = (&*tabview),
+            #[cfg(feature = "accessibility")]
+            canvas_a11y: CanvasA11yPage = (&*tabview),
+            #[cfg(not(feature = "accessibility"))]
+            canvas_a11y: DummyPage = ((&*tabview, "Accessibility", "accessibility")),
             #[cfg(feature = "compio-compat")]
             fs: FsPage = (&*tabview),
             #[cfg(not(feature = "compio-compat"))]
@@ -189,6 +194,7 @@ impl Component for MainModel {
             splitter,
             control_polish,
             tree_view,
+            canvas_a11y,
             fs,
             net,
             gallery,
@@ -237,6 +243,7 @@ impl Component for MainModel {
                 self.splitter => {},
                 self.control_polish => {},
                 self.tree_view => {},
+                self.canvas_a11y => {},
                 self.fs => {
                     #[cfg(feature = "compio-compat")]
                     FsPageEvent::ChooseFile => MainMessage::ChooseFile,
@@ -301,6 +308,7 @@ impl Component for MainModel {
             Box::pin(self.splitter.update()),
             Box::pin(self.control_polish.update()),
             Box::pin(self.tree_view.update()),
+            Box::pin(self.canvas_a11y.update()),
             Box::pin(self.fs.update()),
             Box::pin(self.net.update()),
             Box::pin(self.gallery.update()),
@@ -414,8 +422,12 @@ impl Component for MainModel {
                     .emit(DialogsPopoversPageMessage::Redraw)
                     .await?;
                 let splitter = self.splitter.emit(SplitterPageMessage::Redraw).await?;
+                #[cfg(feature = "accessibility")]
+                let canvas_a11y = self.canvas_a11y.emit(CanvasA11yPageMessage::Redraw).await?;
+                #[cfg(not(feature = "accessibility"))]
+                let canvas_a11y = false;
                 let tool_bar = self.tool_bar.emit(ExampleToolBarMessage::Redraw).await?;
-                Ok(misc || canvas_input || dialogs_popovers || splitter || tool_bar)
+                Ok(misc || canvas_input || dialogs_popovers || splitter || canvas_a11y || tool_bar)
             }
             MainMessage::ScaleFactorChanged(scale) => {
                 let title = format!("Widgets example ({scale:.2}x)");
@@ -430,7 +442,11 @@ impl Component for MainModel {
                     .emit(DialogsPopoversPageMessage::Redraw)
                     .await?;
                 let splitter = self.splitter.emit(SplitterPageMessage::Redraw).await?;
-                Ok(misc || canvas_input || dialogs_popovers || splitter)
+                #[cfg(feature = "accessibility")]
+                let canvas_a11y = self.canvas_a11y.emit(CanvasA11yPageMessage::Redraw).await?;
+                #[cfg(not(feature = "accessibility"))]
+                let canvas_a11y = false;
+                Ok(misc || canvas_input || dialogs_popovers || splitter || canvas_a11y)
             }
             #[cfg(feature = "compio-compat")]
             MainMessage::ChooseFile => {
@@ -564,16 +580,17 @@ impl Component for MainModel {
                 4 => self.splitter.render()?,
                 5 => self.control_polish.render()?,
                 6 => self.tree_view.render()?,
-                7 => self.fs.render()?,
-                8 => self.net.render()?,
-                9 => self.gallery.render()?,
-                10 => self.scroll.render()?,
-                11 => self.plotters.render()?,
-                12 => self.wgpu.render()?,
-                13 => self.media.render()?,
-                14 => self.webview.render()?,
-                15 => self.markdown.render()?,
-                16 => self.clipboard.render()?,
+                7 => self.canvas_a11y.render()?,
+                8 => self.fs.render()?,
+                9 => self.net.render()?,
+                10 => self.gallery.render()?,
+                11 => self.scroll.render()?,
+                12 => self.plotters.render()?,
+                13 => self.wgpu.render()?,
+                14 => self.media.render()?,
+                15 => self.webview.render()?,
+                16 => self.markdown.render()?,
+                17 => self.clipboard.render()?,
                 _ => {}
             }
         }

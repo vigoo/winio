@@ -33,6 +33,8 @@ local-sync = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["metal"] }
+accesskit = { workspace = true, optional = true }
+accesskit_macos = { workspace = true, optional = true }
 
 block2 = { workspace = true }
 objc2 = { workspace = true, features = ["exception"] }
@@ -62,5 +64,6 @@ webview = [
 ]
 wgpu = ["dep:wgpu", "dep:winio-wgpu"]
 compio-compat = ["compio/runtime", "compio/compat"]
+accessibility = ["dep:accesskit", "dep:accesskit_macos"]
 
 objc-static = ["winio-ui-apple-common/objc-static"]

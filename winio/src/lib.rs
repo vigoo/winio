@@ -4,6 +4,9 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![warn(missing_docs)]
 
+#[cfg(feature = "accessibility")]
+#[doc(inline)]
+pub use accesskit;
 #[doc(inline)]
 pub use winio_elm as elm;
 #[doc(inline)]

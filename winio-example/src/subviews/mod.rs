@@ -97,7 +97,16 @@ cfg_if::cfg_if! {
 }
 
 cfg_if::cfg_if! {
-    if #[cfg(any(not(feature = "media"), not(feature = "webview"), not(feature = "plotters"), not(feature = "wgpu"), not(feature = "compio-compat")))] {
+    if #[cfg(feature = "accessibility")] {
+        mod canvas_a11y;
+        pub use canvas_a11y::*;
+    } else {
+        pub use DummyPage as CanvasA11yPage;
+    }
+}
+
+cfg_if::cfg_if! {
+    if #[cfg(any(not(feature = "media"), not(feature = "webview"), not(feature = "plotters"), not(feature = "wgpu"), not(feature = "compio-compat"), not(feature = "accessibility")))] {
         mod dummy;
         pub use dummy::*;
     }

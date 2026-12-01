@@ -831,6 +831,21 @@ impl Canvas {
     pub async fn wait_context_menu(&self) -> Point {
         self.handle.wait_context_menu().await
     }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, _initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, _update: accesskit::TreeUpdate) -> Result<()> {
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        std::future::pending().await
+    }
 }
 
 winio_handle::impl_as_widget!(Canvas, handle);

@@ -1,8 +1,10 @@
 #include "canvas.hpp"
 #include <QApplication>
 #include <QBrush>
+#include <QCoreApplication>
 #include <QFont>
 #include <QLinearGradient>
+#include <QMetaObject>
 #include <QPen>
 #include <QPointer>
 #include <QRadialGradient>
@@ -426,4 +428,43 @@ void painter_draw_image(QPainter &p, QRectF const &target, QImage const &image,
 
 std::unique_ptr<QPainterPath> new_path() {
     return std::make_unique<QPainterPath>();
+}
+
+void canvas_disconnect(QWidget &w) {
+    auto &c = static_cast<WinioCanvas &>(w);
+    c.m_paint_callback = std::nullopt;
+    c.m_move_callback = std::nullopt;
+    c.m_enter_callback = std::nullopt;
+    c.m_leave_callback = std::nullopt;
+    c.m_press_callback = std::nullopt;
+    c.m_release_callback = std::nullopt;
+    c.m_wheel_callback = std::nullopt;
+    c.m_key_down_callback = std::nullopt;
+    c.m_key_up_callback = std::nullopt;
+    c.m_key_char_callback = std::nullopt;
+    c.m_focus_in_callback = std::nullopt;
+    c.m_focus_out_callback = std::nullopt;
+    c.m_context_menu_callback = std::nullopt;
+}
+
+QRectF canvas_global_bounds(QWidget const &w) {
+    qreal dpr = w.devicePixelRatioF();
+    if (dpr <= 0.0) {
+        dpr = 1.0;
+    }
+    QPoint top_left = w.mapToGlobal(QPoint(0, 0));
+    QSize sz = w.size();
+    return QRectF(
+        static_cast<double>(top_left.x()) * dpr,
+        static_cast<double>(top_left.y()) * dpr,
+        static_cast<double>(sz.width()) * dpr,
+        static_cast<double>(sz.height()) * dpr);
+}
+
+void canvas_post_a11y_wake(rust::Fn<void(std::uint64_t)> callback,
+                           std::uint64_t id) {
+    if (QCoreApplication *app = QCoreApplication::instance()) {
+        QMetaObject::invokeMethod(
+            app, [callback, id]() { callback(id); }, Qt::QueuedConnection);
+    }
 }

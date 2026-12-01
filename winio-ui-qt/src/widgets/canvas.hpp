@@ -115,6 +115,10 @@ void canvas_register_focus_out_event(QWidget &w, callback_fn_t<void()> callback,
 void canvas_register_context_menu_event(
     QWidget &w, callback_fn_t<void(double, double)> callback,
     std::uint8_t const *data);
+void canvas_disconnect(QWidget &w);
+QRectF canvas_global_bounds(QWidget const &w);
+void canvas_post_a11y_wake(rust::Fn<void(std::uint64_t)> callback,
+                           std::uint64_t id);
 
 std::unique_ptr<QPainter> canvas_new_painter(QWidget &w);
 std::unique_ptr<QPainter> image_new_painter(QImage &image);

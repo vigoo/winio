@@ -39,6 +39,7 @@ image = { workspace = true }
 oneshot = { workspace = true, optional = true, features = ["std"] }
 plotters-backend = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
+accesskit = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winio-ui-windows-common = { workspace = true }
@@ -124,7 +125,25 @@ wgpu = [
     "winio-ui-qt?/wgpu",
     "winio-ui-android/wgpu",
 ]
-all = ["media", "webview", "wgpu", "plotters", "compio-compat"]
+accessibility = [
+    "dep:accesskit",
+    "winio-ui-stub/accessibility",
+    "winio-ui-app-kit?/accessibility",
+    "winio-ui-ui-kit?/accessibility",
+    "winio-ui-win32?/accessibility",
+    "winio-ui-winui?/accessibility",
+    "winio-ui-gtk?/accessibility",
+    "winio-ui-qt?/accessibility",
+    "winio-ui-android/accessibility",
+]
+all = [
+    "media",
+    "webview",
+    "wgpu",
+    "plotters",
+    "compio-compat",
+    "accessibility",
+]
 
 raw-window-handle = ["winio-handle/raw-window-handle"]
 

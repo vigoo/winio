@@ -20,6 +20,7 @@ futures-util = { workspace = true }
 inherit-methods-macro = { workspace = true }
 image = { workspace = true }
 wgpu = { workspace = true, optional = true }
+accesskit = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 winio-ui-windows-common = { workspace = true }
@@ -33,3 +34,4 @@ media = []
 webview = ["dep:cookie"]
 wgpu = ["dep:wgpu"]
 compio-compat = ["compio/runtime", "compio/compat"]
+accessibility = ["dep:accesskit"]

@@ -4,6 +4,12 @@ use std::{
     rc::Rc,
     sync::Once,
 };
+#[cfg(feature = "accessibility")]
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet, VecDeque},
+    sync::{Arc, Mutex},
+};
 
 use inherit_methods_macro::inherit_methods;
 use widestring::u16cstr;
@@ -20,6 +26,8 @@ use windows::Win32::{
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
 };
+#[cfg(feature = "accessibility")]
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP, WM_GETOBJECT};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::ScreenToClient,
@@ -136,6 +144,125 @@ fn wheel_scroll_chars() -> f64 {
     if chars == u32::MAX { 3.0 } else { chars as f64 }
 }
 
+#[cfg(feature = "accessibility")]
+const WM_APP_A11Y_ACTION: u32 = WM_APP + 0x41;
+
+#[cfg(feature = "accessibility")]
+struct A11yTreeSnapshot {
+    nodes: HashMap<accesskit::NodeId, accesskit::Node>,
+    tree: accesskit::TreeInfo,
+    tree_id: accesskit::TreeId,
+    focus: accesskit::NodeId,
+}
+
+#[cfg(feature = "accessibility")]
+impl A11yTreeSnapshot {
+    fn from_initial(update: &accesskit::TreeUpdate) -> Self {
+        let root_id = update
+            .tree
+            .as_ref()
+            .map(|t| t.root)
+            .or_else(|| update.nodes.first().map(|(id, _)| *id))
+            .unwrap_or(update.focus);
+        let mut snap = Self {
+            nodes: HashMap::new(),
+            tree: update
+                .tree
+                .clone()
+                .unwrap_or_else(|| accesskit::TreeInfo::new(root_id)),
+            tree_id: update.tree_id,
+            focus: update.focus,
+        };
+        snap.apply(update);
+        snap
+    }
+
+    fn apply(&mut self, update: &accesskit::TreeUpdate) {
+        if let Some(tree) = &update.tree {
+            self.tree = tree.clone();
+        }
+        self.tree_id = update.tree_id;
+        self.focus = update.focus;
+        for (id, node) in &update.nodes {
+            self.nodes.insert(*id, node.clone());
+        }
+        let mut reachable = HashSet::new();
+        let mut stack = vec![self.tree.root];
+        while let Some(id) = stack.pop() {
+            if reachable.insert(id)
+                && let Some(node) = self.nodes.get(&id)
+            {
+                stack.extend(node.children().iter().copied());
+            }
+        }
+        self.nodes.retain(|id, _| reachable.contains(id));
+    }
+
+    fn to_full_update(&self) -> accesskit::TreeUpdate {
+        accesskit::TreeUpdate {
+            nodes: self
+                .nodes
+                .iter()
+                .map(|(id, node)| (*id, node.clone()))
+                .collect(),
+            tree: Some(self.tree.clone()),
+            tree_id: self.tree_id,
+            focus: self.focus,
+        }
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct Win32A11yShared {
+    hwnd: Option<usize>,
+    pending: VecDeque<accesskit::ActionRequest>,
+}
+
+#[cfg(feature = "accessibility")]
+struct Win32A11yActionHandler {
+    shared: Arc<Mutex<Win32A11yShared>>,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActionHandler for Win32A11yActionHandler {
+    fn do_action(&mut self, request: accesskit::ActionRequest) {
+        if let Ok(mut shared) = self.shared.lock()
+            && let Some(hwnd_raw) = shared.hwnd
+        {
+            shared.pending.push_back(request);
+            unsafe {
+                PostMessageW(hwnd_raw as HWND, WM_APP_A11Y_ACTION, 0, 0);
+            }
+        }
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct Win32A11yActivationHandler {
+    snapshot: A11yTreeSnapshot,
+}
+
+#[cfg(feature = "accessibility")]
+impl accesskit::ActivationHandler for Win32A11yActivationHandler {
+    fn request_initial_tree(&mut self) -> Option<accesskit::TreeUpdate> {
+        Some(self.snapshot.to_full_update())
+    }
+}
+
+#[cfg(feature = "accessibility")]
+struct Win32A11y {
+    adapter: accesskit_windows::Adapter,
+    activation: Win32A11yActivationHandler,
+    shared: Arc<Mutex<Win32A11yShared>>,
+}
+
+#[cfg(feature = "accessibility")]
+impl std::fmt::Debug for Win32A11y {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Win32A11y").finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Default)]
 struct CanvasState {
     mouse_move: Callback<MouseMoveEvent>,
@@ -150,6 +277,10 @@ struct CanvasState {
     focus_in: Callback<()>,
     focus_out: Callback<()>,
     context_menu: Callback<Point>,
+    #[cfg(feature = "accessibility")]
+    accessibility_action: Callback<accesskit::ActionRequest>,
+    #[cfg(feature = "accessibility")]
+    a11y: RefCell<Option<Win32A11y>>,
     cursor: Cell<CursorShape>,
     tracking_leave: Cell<bool>,
     captured: Cell<bool>,
@@ -319,11 +450,79 @@ unsafe extern "system" fn canvas_wnd_proc(
             }
         }
         WM_SETFOCUS => {
+            #[cfg(feature = "accessibility")]
+            {
+                let events = state
+                    .a11y
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|a| a.adapter.update_window_focus_state(true));
+                if let Some(events) = events {
+                    events.raise();
+                }
+            }
             state.focus_in.signal::<GlobalRuntime>(());
             0
         }
         WM_KILLFOCUS => {
+            #[cfg(feature = "accessibility")]
+            {
+                let events = state
+                    .a11y
+                    .borrow_mut()
+                    .as_mut()
+                    .and_then(|a| a.adapter.update_window_focus_state(false));
+                if let Some(events) = events {
+                    events.raise();
+                }
+            }
             state.focus_out.signal::<GlobalRuntime>(());
+            0
+        }
+        #[cfg(feature = "accessibility")]
+        WM_GETOBJECT => {
+            let result = {
+                let mut a11y = state.a11y.borrow_mut();
+                a11y.as_mut().and_then(|a| {
+                    a.adapter.handle_wm_getobject(
+                        accesskit_windows::WPARAM(wparam),
+                        accesskit_windows::LPARAM(lparam),
+                        &mut a.activation,
+                    )
+                })
+            };
+            if let Some(result) = result {
+                let lres: accesskit_windows::LRESULT = result.into();
+                lres.0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        #[cfg(feature = "accessibility")]
+        WM_APP_A11Y_ACTION => {
+            let (shared, actions) = {
+                let a11y = state.a11y.borrow();
+                match a11y.as_ref() {
+                    Some(a) => {
+                        let drained: Vec<_> = a
+                            .shared
+                            .lock()
+                            .map(|mut s| s.pending.drain(..).collect())
+                            .unwrap_or_default();
+                        (Some(a.shared.clone()), drained)
+                    }
+                    None => (None, Vec::new()),
+                }
+            };
+            if let Some(shared) = shared {
+                for req in actions {
+                    let is_alive = shared.lock().map(|s| s.hwnd.is_some()).unwrap_or(false);
+                    if !is_alive {
+                        break;
+                    }
+                    state.accessibility_action.signal::<GlobalRuntime>(req);
+                }
+            }
             0
         }
         WM_CAPTURECHANGED => {
@@ -392,6 +591,15 @@ pub(crate) struct CanvasImpl {
 
 impl Drop for CanvasImpl {
     fn drop(&mut self) {
+        #[cfg(feature = "accessibility")]
+        {
+            if let Some(a11y) = self.state.a11y.borrow_mut().take()
+                && let Ok(mut shared) = a11y.shared.lock()
+            {
+                shared.hwnd = None;
+                shared.pending.clear();
+            }
+        }
         let hwnd = self.handle.as_widget().as_win32();
         unsafe {
             if GetCapture() == hwnd {
@@ -529,6 +737,57 @@ impl CanvasImpl {
 
     pub async fn wait_context_menu(&self) -> Point {
         self.state.context_menu.wait().await
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        if self.state.a11y.borrow().is_some() {
+            return self.update_accessibility(initial_tree);
+        }
+        let hwnd = self.handle.as_widget().as_win32();
+        let is_focused = unsafe { GetFocus() } == hwnd;
+        let shared = Arc::new(Mutex::new(Win32A11yShared {
+            hwnd: Some(hwnd as usize),
+            pending: VecDeque::new(),
+        }));
+        let action_handler = Win32A11yActionHandler {
+            shared: shared.clone(),
+        };
+        let adapter = accesskit_windows::Adapter::new(
+            accesskit_windows::HWND(hwnd),
+            is_focused,
+            action_handler,
+        );
+        *self.state.a11y.borrow_mut() = Some(Win32A11y {
+            adapter,
+            activation: Win32A11yActivationHandler {
+                snapshot: A11yTreeSnapshot::from_initial(&initial_tree),
+            },
+            shared,
+        });
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        let events = {
+            let mut a11y = self.state.a11y.borrow_mut();
+            if let Some(a) = a11y.as_mut() {
+                a.activation.snapshot.apply(&update);
+                a.adapter.update_if_active(|| update)
+            } else {
+                None
+            }
+        };
+        if let Some(events) = events {
+            events.raise();
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        self.state.accessibility_action.wait().await
     }
 }
 
@@ -704,6 +963,21 @@ impl Canvas {
 
     pub async fn wait_context_menu(&self) -> Point {
         self.handle.wait_context_menu().await
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        self.handle.enable_accessibility(initial_tree)
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        self.handle.update_accessibility(update)
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub async fn wait_accessibility_action(&self) -> accesskit::ActionRequest {
+        self.handle.wait_accessibility_action().await
     }
 }
 

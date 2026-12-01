@@ -38,6 +38,8 @@ time = { workspace = true, optional = true }
 widestring = { workspace = true }
 
 wgpu = { workspace = true, optional = true, features = ["dx12"] }
+accesskit = { workspace = true, optional = true }
+accesskit_windows = { workspace = true, optional = true }
 
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
@@ -77,6 +79,7 @@ media = ["dep:percent-encoding", "windows/Win32_Media_MediaFoundation"]
 webview = ["dep:webview2", "dep:local-sync", "dep:cookie", "dep:time"]
 compio-compat = ["compio/runtime", "compio/compat"]
 wgpu = ["dep:wgpu", "dep:winio-wgpu"]
+accessibility = ["dep:accesskit", "dep:accesskit_windows"]
 
 dark-mode = ["winio-ui-windows-common/dark-mode"]
 

@@ -58,6 +58,43 @@ impl Canvas {
     pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
         self.widget.set_mouse_capture(capture)
     }
+
+    /// Enable screen-reader / UI automation accessibility on this canvas using
+    /// an initial [`accesskit::TreeUpdate`].
+    ///
+    /// Node bounding rectangles in `initial_tree` and subsequent updates should
+    /// be expressed in canvas-local **physical pixels** (`logical *
+    /// scale_factor()`). The root node should have [`accesskit::Role::Window`]
+    /// (required by Linux AT-SPI for window activation events and expected by
+    /// AppKit / UIA).
+    ///
+    /// Subsequent tree changes (incremental or full) should be pushed via
+    /// [`Canvas::update_accessibility`], and assistive-technology action
+    /// requests are emitted as [`CanvasEvent::AccessibilityAction`].
+    ///
+    /// ## Platform specific
+    /// * Win32: Attaches an `accesskit_windows::Adapter` to the canvas `HWND`
+    ///   and handles `WM_GETOBJECT` plus focus updates.
+    /// * AppKit: Integrates `accesskit_macos::Adapter` directly into the canvas
+    ///   `NSView` for VoiceOver / Accessibility Inspector.
+    /// * Qt / GTK (Linux): Exposes the tree over AT-SPI via
+    ///   `accesskit_unix::Adapter`.
+    /// * WinUI / UIKit / Android: Accessibility tree bridging is not yet
+    ///   supported and returns `Ok(())` as a no-op.
+    #[cfg(feature = "accessibility")]
+    pub fn enable_accessibility(&mut self, initial_tree: accesskit::TreeUpdate) -> Result<()> {
+        self.widget.enable_accessibility(initial_tree)
+    }
+
+    /// Push an incremental (or full) [`accesskit::TreeUpdate`] to the canvas
+    /// accessibility adapter.
+    ///
+    /// Does nothing if [`Canvas::enable_accessibility`] has not been called yet
+    /// or no assistive technology is currently observing the tree.
+    #[cfg(feature = "accessibility")]
+    pub fn update_accessibility(&mut self, update: accesskit::TreeUpdate) -> Result<()> {
+        self.widget.update_accessibility(update)
+    }
 }
 
 impl Failable for Canvas {
@@ -132,6 +169,10 @@ pub enum CanvasEvent {
     FocusOut,
     /// A context menu was requested at the given canvas-local logical point.
     ContextMenu(Point),
+    /// An assistive technology requested an action on a node in this canvas's
+    /// accessibility tree.
+    #[cfg(feature = "accessibility")]
+    AccessibilityAction(accesskit::ActionRequest),
 }
 
 /// Messages of [`Canvas`].
@@ -238,6 +279,15 @@ impl Component for Canvas {
                 sender.output(CanvasEvent::ContextMenu(p));
             }
         };
+        #[cfg(feature = "accessibility")]
+        let fut_a11y = async {
+            loop {
+                let req = self.widget.wait_accessibility_action().await;
+                sender.output(CanvasEvent::AccessibilityAction(req));
+            }
+        };
+        #[cfg(not(feature = "accessibility"))]
+        let fut_a11y = std::future::pending::<()>();
         futures_util::join!(
             fut_move,
             fut_enter,
@@ -250,7 +300,8 @@ impl Component for Canvas {
             fut_key_char,
             fut_focus_in,
             fut_focus_out,
-            fut_context_menu
+            fut_context_menu,
+            fut_a11y
         )
         .0
     }

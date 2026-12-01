@@ -37,6 +37,8 @@ scoped-tls = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true, features = ["vulkan"] }
+accesskit = { workspace = true, optional = true }
+accesskit_unix = { workspace = true, optional = true }
 
 gtk4 = { workspace = true, features = ["v4_16"] }
 glib-unix = { workspace = true, optional = true }
@@ -53,3 +55,4 @@ compio-compat = [
     "dep:glib-unix",
     "dep:local-sync",
 ]
+accessibility = ["dep:accesskit", "dep:accesskit_unix"]

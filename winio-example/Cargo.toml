@@ -65,7 +65,8 @@ webview = ["winio/webview"]
 plotters = ["winio/plotters", "dep:plotters-backend"]
 compio-compat = ["winio/compio-compat"]
 wgpu = ["winio/wgpu", "dep:wgpu", "dep:bytemuck", "dep:cgmath"]
-all = ["media", "webview", "plotters", "wgpu", "compio-compat"]
+accessibility = ["winio/accessibility"]
+all = ["media", "webview", "plotters", "wgpu", "compio-compat", "accessibility"]
 
 nightly = [
     "winio/nightly",
