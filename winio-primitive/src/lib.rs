@@ -34,3 +34,6 @@ pub use range::*;
 
 mod popover;
 pub use popover::*;
+
+mod splitter;
+pub use splitter::*;

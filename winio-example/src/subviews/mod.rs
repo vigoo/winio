@@ -16,6 +16,9 @@ pub use canvas_perf::*;
 mod dialogs_popovers;
 pub use dialogs_popovers::*;
 
+mod splitter;
+pub use splitter::*;
+
 mod menu_bar;
 pub use menu_bar::*;
 

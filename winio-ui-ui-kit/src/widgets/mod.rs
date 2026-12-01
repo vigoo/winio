@@ -50,6 +50,9 @@ pub use list_box::*;
 mod scroll_view;
 pub use scroll_view::*;
 
+mod splitter;
+pub use splitter::*;
+
 mod slider;
 pub use slider::*;
 

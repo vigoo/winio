@@ -22,6 +22,7 @@ pub struct MainModel {
     canvas_input: Child<CanvasInputPage>,
     canvas_perf: Child<CanvasPerfPage>,
     dialogs_popovers: Child<DialogsPopoversPage>,
+    splitter: Child<SplitterPage>,
     fs: Child<FsPage>,
     net: Child<NetPage>,
     gallery: Child<GalleryPage>,
@@ -109,6 +110,7 @@ impl Component for MainModel {
             canvas_input: CanvasInputPage = (&*tabview),
             canvas_perf: CanvasPerfPage = (&*tabview),
             dialogs_popovers: DialogsPopoversPage = ((&*tabview, window.as_window())),
+            splitter: SplitterPage = (&*tabview),
             #[cfg(feature = "compio-compat")]
             fs: FsPage = (&*tabview),
             #[cfg(not(feature = "compio-compat"))]
@@ -180,6 +182,7 @@ impl Component for MainModel {
             canvas_input,
             canvas_perf,
             dialogs_popovers,
+            splitter,
             fs,
             net,
             gallery,
@@ -225,6 +228,7 @@ impl Component for MainModel {
                         MainMessage::OpenSettingsDialog { resizable, sheet }
                     }
                 },
+                self.splitter => {},
                 self.fs => {
                     #[cfg(feature = "compio-compat")]
                     FsPageEvent::ChooseFile => MainMessage::ChooseFile,
@@ -286,6 +290,7 @@ impl Component for MainModel {
             Box::pin(self.canvas_input.update()),
             Box::pin(self.canvas_perf.update()),
             Box::pin(self.dialogs_popovers.update()),
+            Box::pin(self.splitter.update()),
             Box::pin(self.fs.update()),
             Box::pin(self.net.update()),
             Box::pin(self.gallery.update()),
@@ -398,8 +403,9 @@ impl Component for MainModel {
                     .dialogs_popovers
                     .emit(DialogsPopoversPageMessage::Redraw)
                     .await?;
+                let splitter = self.splitter.emit(SplitterPageMessage::Redraw).await?;
                 let tool_bar = self.tool_bar.emit(ExampleToolBarMessage::Redraw).await?;
-                Ok(misc || canvas_input || dialogs_popovers || tool_bar)
+                Ok(misc || canvas_input || dialogs_popovers || splitter || tool_bar)
             }
             MainMessage::ScaleFactorChanged(scale) => {
                 let title = format!("Widgets example ({scale:.2}x)");
@@ -413,7 +419,8 @@ impl Component for MainModel {
                     .dialogs_popovers
                     .emit(DialogsPopoversPageMessage::Redraw)
                     .await?;
-                Ok(misc || canvas_input || dialogs_popovers)
+                let splitter = self.splitter.emit(SplitterPageMessage::Redraw).await?;
+                Ok(misc || canvas_input || dialogs_popovers || splitter)
             }
             #[cfg(feature = "compio-compat")]
             MainMessage::ChooseFile => {
@@ -544,16 +551,17 @@ impl Component for MainModel {
                 1 => self.canvas_input.render()?,
                 2 => self.canvas_perf.render()?,
                 3 => self.dialogs_popovers.render()?,
-                4 => self.fs.render()?,
-                5 => self.net.render()?,
-                6 => self.gallery.render()?,
-                7 => self.scroll.render()?,
-                8 => self.plotters.render()?,
-                9 => self.wgpu.render()?,
-                10 => self.media.render()?,
-                11 => self.webview.render()?,
-                12 => self.markdown.render()?,
-                13 => self.clipboard.render()?,
+                4 => self.splitter.render()?,
+                5 => self.fs.render()?,
+                6 => self.net.render()?,
+                7 => self.gallery.render()?,
+                8 => self.scroll.render()?,
+                9 => self.plotters.render()?,
+                10 => self.wgpu.render()?,
+                11 => self.media.render()?,
+                12 => self.webview.render()?,
+                13 => self.markdown.render()?,
+                14 => self.clipboard.render()?,
                 _ => {}
             }
         }

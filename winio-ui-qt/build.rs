@@ -67,6 +67,7 @@ fn main() {
             "src/widgets/list_box",
             "src/widgets/scroll_bar",
             "src/widgets/scroll_view",
+            "src/widgets/splitter",
             "src/widgets/tab_view",
             "src/widgets/group_box",
             #[cfg(feature = "media")]

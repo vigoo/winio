@@ -33,6 +33,11 @@ where
     }
 
     #[inline]
+    pub(crate) fn is_alive(&self) -> bool {
+        !self.weak_ref.isNull()
+    }
+
+    #[inline]
     fn check_ref(&self) {
         #[cold]
         fn panic_null() {
