@@ -138,6 +138,13 @@ impl Window {
         catch(|| from_cgsize(self.content_view.frame().size))
     }
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        catch(|| {
+            let s = self.wnd.backingScaleFactor();
+            if s.is_finite() && s > 0.0 { s } else { 1.0 }
+        })
+    }
+
     pub fn text(&self) -> Result<String> {
         catch(|| from_nsstring(&self.wnd.title()))
     }
@@ -199,6 +206,10 @@ impl Window {
     pub async fn wait_theme_changed(&self) {
         self.delegate.ivars().defaults_change.wait().await
     }
+
+    pub async fn wait_scale_factor_changed(&self) {
+        self.delegate.ivars().did_change_backing.wait().await
+    }
 }
 
 impl AsWindow for Window {
@@ -231,6 +242,7 @@ struct WindowDelegateIvars {
     did_move: Callback,
     should_close: Callback,
     defaults_change: Callback,
+    did_change_backing: Callback,
 }
 
 define_class! {
@@ -273,6 +285,11 @@ define_class! {
         unsafe fn windowShouldClose(&self, _sender: &NSWindow) -> bool {
             self.ivars().should_close.signal::<GlobalRuntime>(());
             false
+        }
+
+        #[unsafe(method(windowDidChangeBackingProperties:))]
+        unsafe fn windowDidChangeBackingProperties(&self, _notification: &NSNotification) {
+            self.ivars().did_change_backing.signal::<GlobalRuntime>(());
         }
     }
 }

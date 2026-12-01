@@ -214,6 +214,28 @@ impl CanvasImpl {
     pub fn composition_scale(&self) -> (f32, f32) {
         self.composition_scale.get()
     }
+
+    pub fn scale_factor(&self) -> Result<f64> {
+        if let Ok(root) = self.panel.XamlRoot()
+            && let Ok(scale) = root.RasterizationScale()
+            && scale.is_finite()
+            && scale > 0.0
+        {
+            return Ok(scale);
+        }
+        if let Ok(sx) = self.panel.CompositionScaleX()
+            && sx.is_finite()
+            && sx > 0.0
+        {
+            return Ok(sx as f64);
+        }
+        let (sx, _) = self.composition_scale();
+        Ok(if sx.is_finite() && sx > 0.0 {
+            sx as f64
+        } else {
+            1.0
+        })
+    }
 }
 
 impl Deref for CanvasImpl {
@@ -461,6 +483,8 @@ impl Canvas {
     pub fn tooltip(&self) -> Result<String>;
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn scale_factor(&self) -> Result<f64>;
 
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         let size = self.size()?;

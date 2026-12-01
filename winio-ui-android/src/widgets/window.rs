@@ -198,6 +198,11 @@ impl Window {
         }
     }
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        let d = crate::platform::dpi::display_density()? as f64;
+        Ok(if d.is_finite() && d > 0.0 { d } else { 1.0 })
+    }
+
     pub fn set_size(&mut self, _size: Size) -> Result<()> {
         Ok(())
     }
@@ -223,6 +228,10 @@ impl Window {
     }
 
     pub async fn wait_theme_changed(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_scale_factor_changed(&self) {
         std::future::pending().await
     }
 }

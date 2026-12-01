@@ -27,6 +27,12 @@ impl Canvas {
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         Ok(DrawingContext::new(self.widget.context()?))
     }
+
+    /// The display scale factor of this canvas (`1.0` for standard DPI, `2.0`
+    /// for 200%/Retina, etc.).
+    pub fn scale_factor(&self) -> Result<f64> {
+        self.widget.scale_factor()
+    }
 }
 
 impl Failable for Canvas {

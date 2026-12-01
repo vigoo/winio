@@ -973,6 +973,11 @@ impl Canvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        let d = crate::platform::dpi::display_density()? as f64;
+        Ok(if d.is_finite() && d > 0.0 { d } else { 1.0 })
+    }
+
     pub fn context(&self) -> Result<DrawingContext<'_>> {
         vm_exec(|env| {
             let picture = Picture::new(env)?;

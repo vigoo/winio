@@ -3,7 +3,7 @@ use windows::{
     UI::Text::{FontStyle, FontWeight},
 };
 use windows_core::{HSTRING, Result};
-use winio_primitive::{ColorTheme, Font, HAlign, Orient, Point, Size};
+use winio_primitive::{ColorTheme, Font, HAlign, Orient, Point, Size, SystemColors};
 pub use winio_ui_windows_common::{Backdrop, FileBox, FileFilter, accent_color, monitor_get_all};
 use winui3::Microsoft::UI::Xaml::{
     Application, Controls as MUXC, Controls::Orientation, Media::FontFamily, TextAlignment,
@@ -135,6 +135,10 @@ pub fn color_theme() -> Result<ColorTheme> {
         1 => Ok(ColorTheme::Dark),
         _ => Ok(ColorTheme::Light),
     }
+}
+
+pub fn system_colors() -> Result<SystemColors> {
+    winio_ui_windows_common::system_colors(matches!(color_theme()?, ColorTheme::Dark))
 }
 
 mod window;

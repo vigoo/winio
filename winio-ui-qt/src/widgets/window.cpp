@@ -3,7 +3,8 @@
 
 WinioMainWindow::WinioMainWindow(QWidget *parent)
     : QMainWindow(parent), m_move_callback(std::nullopt),
-      m_close_callback(std::nullopt), m_theme_callback(std::nullopt) {
+      m_close_callback(std::nullopt), m_theme_callback(std::nullopt),
+      m_dpi_callback(std::nullopt) {
     setWindowFlags(windowFlags() | Qt::WindowMinMaxButtonsHint);
 }
 
@@ -21,6 +22,10 @@ bool WinioMainWindow::event(QEvent *event) {
         // The DPI event is delivered recursively. Queue the notification so
         // every child has seen the new DPI before the component re-renders.
         QTimer::singleShot(0, this, [this]() {
+            if (m_dpi_callback) {
+                auto &[callback, data] = *m_dpi_callback;
+                callback(data);
+            }
             auto *content = static_cast<WinioCentralWidget *>(centralWidget());
             if (content) {
                 content->notify_resize();
@@ -105,6 +110,13 @@ void main_window_register_theme_event(QMainWindow &w,
                                       callback_fn_t<void()> callback,
                                       std::uint8_t const *data) {
     static_cast<WinioMainWindow &>(w).m_theme_callback =
+        std::make_tuple(std::move(callback), data);
+}
+
+void main_window_register_dpi_event(QMainWindow &w,
+                                    callback_fn_t<void()> callback,
+                                    std::uint8_t const *data) {
+    static_cast<WinioMainWindow &>(w).m_dpi_callback =
         std::make_tuple(std::move(callback), data);
 }
 

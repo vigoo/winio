@@ -43,6 +43,10 @@ impl Canvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        not_impl()
+    }
+
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         not_impl()
     }

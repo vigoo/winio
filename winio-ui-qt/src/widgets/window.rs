@@ -12,6 +12,7 @@ pub struct Window {
     on_move: Box<Callback<Point>>,
     on_close: Box<Callback<()>>,
     on_theme: Box<Callback<()>>,
+    on_dpi: Box<Callback<()>>,
     widget: UniquePtr<ffi::QMainWindow>,
     content: ManuallyDrop<UniquePtr<ffi::QWidget>>,
 }
@@ -24,6 +25,7 @@ impl Window {
         let on_move = Box::new(Callback::new());
         let on_close = Box::new(Callback::new());
         let on_theme = Box::new(Callback::new());
+        let on_dpi = Box::new(Callback::new());
         unsafe {
             ffi::central_widget_register_resize_event(
                 content.pin_mut(),
@@ -45,12 +47,18 @@ impl Window {
                 Self::on_theme,
                 on_theme.as_ref() as *const _ as _,
             )?;
+            ffi::main_window_register_dpi_event(
+                widget.pin_mut(),
+                Self::on_dpi,
+                on_dpi.as_ref() as *const _ as _,
+            )?;
         }
         Ok(Self {
             on_resize,
             on_move,
             on_close,
             on_theme,
+            on_dpi,
             widget,
             content: ManuallyDrop::new(content),
         })
@@ -102,6 +110,11 @@ impl Window {
         Ok(Size::new(c.width()? as _, c.height()? as _))
     }
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        let s = self.as_ref_qwidget().devicePixelRatioF()?;
+        Ok(if s.is_finite() && s > 0.0 { s } else { 1.0 })
+    }
+
     pub fn text(&self) -> Result<String> {
         Ok(self.as_ref_qwidget().windowTitle()?.try_into()?)
     }
@@ -141,6 +154,13 @@ impl Window {
         }
     }
 
+    fn on_dpi(c: *const u8) {
+        let c = c as *const Callback<()>;
+        if let Some(c) = unsafe { c.as_ref() } {
+            c.signal::<GlobalRuntime>(());
+        }
+    }
+
     pub async fn wait_size(&self) {
         self.on_resize.wait().await;
     }
@@ -155,6 +175,10 @@ impl Window {
 
     pub async fn wait_theme_changed(&self) {
         self.on_theme.wait().await
+    }
+
+    pub async fn wait_scale_factor_changed(&self) {
+        self.on_dpi.wait().await
     }
 }
 
@@ -206,6 +230,11 @@ mod ffi {
             data: *const u8,
         ) -> Result<()>;
         unsafe fn main_window_register_theme_event(
+            w: Pin<&mut QMainWindow>,
+            callback: unsafe fn(*const u8),
+            data: *const u8,
+        ) -> Result<()>;
+        unsafe fn main_window_register_dpi_event(
             w: Pin<&mut QMainWindow>,
             callback: unsafe fn(*const u8),
             data: *const u8,

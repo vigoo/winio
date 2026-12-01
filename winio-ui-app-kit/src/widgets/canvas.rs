@@ -136,6 +136,13 @@ impl Canvas {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        catch(|| {
+            let s = self.handle.scale_factor();
+            if s.is_finite() && s > 0.0 { s } else { 1.0 }
+        })
+    }
+
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         let size = self.size()?;
         Ok(DrawingContext::new(size, self))

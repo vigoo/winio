@@ -1,4 +1,4 @@
-use winio_primitive::{Color, ColorTheme, Monitor};
+use winio_primitive::{Color, ColorTheme, Monitor, SystemColors};
 
 use crate::sys::Result;
 
@@ -39,5 +39,31 @@ pub trait ColorExt: Sized {
 impl ColorExt for Color {
     fn accent() -> Result<Self> {
         crate::sys::accent_color()
+    }
+}
+
+/// Extension trait for [`SystemColors`].
+pub trait SystemColorsExt: Sized {
+    /// Get the current semantic system palette colors.
+    ///
+    /// ## Platform specific
+    /// * Win32: Uses `GetSysColor` and `UISettings` in light mode, and the
+    ///   Windows dark-mode palette with the system accent color in dark mode.
+    /// * WinUI: Uses `UISettings` and `GetSysColor` combined with the active
+    ///   light/dark theme.
+    /// * AppKit: Resolves semantic `NSColor` values against the application's
+    ///   effective appearance in sRGB color space.
+    /// * UIKit: Resolves semantic `UIColor` values against the active window
+    ///   scene's trait collection.
+    /// * Qt: Reads the current `QApplication::palette()` colors.
+    /// * GTK: Resolves named theme CSS colors from the active GTK window,
+    ///   falling back to light/dark defaults for missing entries.
+    /// * Android: Combines the active night mode with the system accent color.
+    fn current() -> Result<Self>;
+}
+
+impl SystemColorsExt for SystemColors {
+    fn current() -> Result<Self> {
+        crate::sys::system_colors()
     }
 }

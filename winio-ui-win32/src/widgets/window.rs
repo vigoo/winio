@@ -19,9 +19,10 @@ use windows_sys::Win32::{
             HICON, HWND_DESKTOP, ICON_BIG, IDC_ARROW, IMAGE_ICON, LR_DEFAULTCOLOR, LR_DEFAULTSIZE,
             LR_SHARED, LoadCursorW, LoadImageW, RegisterClassExW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
             SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
-            SetWindowTextW, ShowWindow, WM_CLOSE, WM_MOVE, WM_SETICON, WM_SETTINGCHANGE, WM_SIZE,
-            WM_THEMECHANGED, WM_WINDOWPOSCHANGED, WNDCLASSEXW, WS_CHILDWINDOW, WS_CLIPCHILDREN,
-            WS_EX_CONTROLPARENT, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+            SetWindowTextW, ShowWindow, USER_DEFAULT_SCREEN_DPI, WM_CLOSE, WM_DPICHANGED, WM_MOVE,
+            WM_SETICON, WM_SETTINGCHANGE, WM_SIZE, WM_THEMECHANGED, WM_WINDOWPOSCHANGED,
+            WNDCLASSEXW, WS_CHILDWINDOW, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_EX_TRANSPARENT,
+            WS_OVERLAPPEDWINDOW, WS_VISIBLE,
         },
     },
 };
@@ -136,6 +137,15 @@ impl Widget {
 
     pub fn dpi(&self) -> u32 {
         get_dpi_for_window(self.as_window().as_win32())
+    }
+
+    pub fn scale_factor(&self) -> Result<f64> {
+        let dpi = self.dpi();
+        Ok(if dpi > 0 {
+            dpi as f64 / USER_DEFAULT_SCREEN_DPI as f64
+        } else {
+            1.0
+        })
     }
 
     pub fn size_d2l(&self, s: (i32, i32)) -> Size {
@@ -464,6 +474,8 @@ impl Window {
         self.view.size()
     }
 
+    pub fn scale_factor(&self) -> Result<f64>;
+
     pub fn set_size(&mut self, v: Size) -> Result<()> {
         self.handle.set_size(v)?;
         self.update_view()
@@ -564,6 +576,10 @@ impl Window {
             _ = self.handle.wait(WM_THEMECHANGED).fuse() => {},
             _ = self.handle.wait(WM_SETTINGCHANGE).fuse() => {},
         }
+    }
+
+    pub async fn wait_scale_factor_changed(&self) {
+        self.handle.wait(WM_DPICHANGED).await;
     }
 }
 

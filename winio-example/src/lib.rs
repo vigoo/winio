@@ -36,6 +36,7 @@ pub enum MainMessage {
     Close,
     Redraw,
     ThemeChanged,
+    ScaleFactorChanged(f64),
     #[cfg(feature = "compio-compat")]
     ChooseFile,
     #[cfg(feature = "compio-compat")]
@@ -181,6 +182,7 @@ impl Component for MainModel {
                 WindowEvent::Close => MainMessage::Close,
                 WindowEvent::Resize => MainMessage::Redraw,
                 WindowEvent::ThemeChanged => MainMessage::ThemeChanged,
+                WindowEvent::ScaleFactorChanged(scale) => MainMessage::ScaleFactorChanged(scale),
             },
             self.tabview => {},
             self.misc => {
@@ -308,6 +310,11 @@ impl Component for MainModel {
                 let misc = self.misc.emit(MiscPageMessage::Redraw).await?;
                 let tool_bar = self.tool_bar.emit(ExampleToolBarMessage::Redraw).await?;
                 Ok(misc || tool_bar)
+            }
+            MainMessage::ScaleFactorChanged(scale) => {
+                let title = format!("Widgets example ({scale:.2}x)");
+                self.window.set_text(title)?;
+                self.misc.emit(MiscPageMessage::Redraw).await
             }
             #[cfg(feature = "compio-compat")]
             MainMessage::ChooseFile => {

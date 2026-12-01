@@ -1,14 +1,19 @@
 use std::cell::Cell;
 
 use gtk4::pango::{AttrFontDesc, AttrList, FontDescription, SCALE as PANGO_SCALE, Style, Weight};
-use winio_primitive::{ColorTheme, Font};
+use winio_primitive::{ColorTheme, Font, SystemColors};
 
 thread_local! {
     pub(crate) static COLOR_THEME: Cell<Option<ColorTheme>> = const { Cell::new(None) };
+    pub(crate) static SYSTEM_COLORS: Cell<Option<SystemColors>> = const { Cell::new(None) };
 }
 
 pub fn color_theme() -> crate::Result<ColorTheme> {
     COLOR_THEME.get().ok_or(crate::Error::NoColorTheme)
+}
+
+pub fn system_colors() -> crate::Result<SystemColors> {
+    SYSTEM_COLORS.get().ok_or(crate::Error::NoColorTheme)
 }
 
 /// Convert a [`Font`] to a [`FontDescription`].

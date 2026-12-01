@@ -193,6 +193,13 @@ impl Window {
         })
     }
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        catch(|| {
+            let s = self.wnd.screen().scale();
+            if s.is_finite() && s > 0.0 { s } else { 1.0 }
+        })
+    }
+
     pub fn text(&self) -> Result<String> {
         catch(|| {
             self.wnd
@@ -225,6 +232,10 @@ impl Window {
     }
 
     pub async fn wait_theme_changed(&self) {
+        std::future::pending().await
+    }
+
+    pub async fn wait_scale_factor_changed(&self) {
         std::future::pending().await
     }
 }

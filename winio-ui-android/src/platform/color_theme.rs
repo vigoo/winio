@@ -1,4 +1,4 @@
-use winio_primitive::{Color, ColorTheme};
+use winio_primitive::{Color, ColorTheme, SystemColors};
 
 use crate::{
     Result, current_activity,
@@ -35,5 +35,14 @@ pub fn accent_color() -> Result<Color> {
         let g = ((color_int >> 8) & 0xFF) as u8;
         let b = (color_int & 0xFF) as u8;
         Ok(Color::new(r, g, b, a))
+    })
+}
+
+pub fn system_colors() -> Result<SystemColors> {
+    let theme = color_theme()?;
+    let accent = accent_color().unwrap_or(Color::new(0x1A, 0x73, 0xE8, 0xFF));
+    Ok(match theme {
+        ColorTheme::Dark => SystemColors::dark_default(accent),
+        _ => SystemColors::light_default(accent),
     })
 }

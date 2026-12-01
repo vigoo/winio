@@ -1,4 +1,4 @@
-use winio_primitive::{Color, ColorTheme, Monitor};
+use winio_primitive::{Color, ColorTheme, Monitor, SystemColors};
 
 use crate::{Result, not_impl};
 
@@ -11,5 +11,9 @@ pub fn color_theme() -> Result<ColorTheme> {
 }
 
 pub fn accent_color() -> Result<Color> {
+    not_impl()
+}
+
+pub fn system_colors() -> Result<SystemColors> {
     not_impl()
 }

@@ -5,7 +5,7 @@ use windows_sys::Win32::UI::{
     HiDpi::GetSystemMetricsForDpi,
     WindowsAndMessaging::{SM_CXEDGE, SM_CXMENUCHECK, SM_CXVSCROLL, USER_DEFAULT_SCREEN_DPI},
 };
-use winio_primitive::ColorTheme;
+use winio_primitive::{ColorTheme, SystemColors};
 pub use winio_ui_windows_common::{
     Backdrop, CustomButton, FileBox, FileFilter, MessageBox, accent_color, monitor_get_all,
 };
@@ -85,6 +85,10 @@ pub fn color_theme() -> crate::Result<ColorTheme> {
     } else {
         Ok(ColorTheme::Light)
     }
+}
+
+pub fn system_colors() -> crate::Result<SystemColors> {
+    winio_ui_windows_common::system_colors(winio_ui_windows_common::is_dark_mode_allowed_for_app())
 }
 
 pub(crate) fn scroll_bar_width() -> f64 {

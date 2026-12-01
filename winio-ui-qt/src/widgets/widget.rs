@@ -6,10 +6,10 @@ use std::{
 
 use compio_log::error;
 use cxx::{ExternType, UniquePtr, memory::UniquePtrTarget, type_id};
-pub use ffi::{QWidget, is_dark};
+pub use ffi::{QWidget, is_dark, qt_system_palette};
 use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsContainer, AsWidget, BorrowedContainer, BorrowedWidget};
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{Color, Measurement, Point, Size, SystemColors};
 
 use crate::{Result, widgets::StaticCastTo};
 
@@ -117,6 +117,11 @@ where
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()> {
         self.pin_mut_qwidget().setToolTip(&s.as_ref().try_into()?)?;
         Ok(())
+    }
+
+    pub fn scale_factor(&self) -> Result<f64> {
+        let s = self.as_ref_qwidget().devicePixelRatioF()?;
+        Ok(if s.is_finite() && s > 0.0 { s } else { 1.0 })
     }
 }
 
@@ -235,18 +240,65 @@ unsafe impl ExternType for QWidgetPointer {
     type Kind = cxx::kind::Trivial;
 }
 
+#[repr(C)]
+pub struct QtSystemPalette {
+    pub window_background: u32,
+    pub control_background: u32,
+    pub text: u32,
+    pub secondary_text: u32,
+    pub disabled_text: u32,
+    pub accent: u32,
+    pub selection_background: u32,
+    pub selection_text: u32,
+    pub separator: u32,
+    pub border: u32,
+}
+
+impl QtSystemPalette {
+    pub(crate) fn into_system_colors(self) -> SystemColors {
+        #[inline]
+        fn unpack(rgba: u32) -> Color {
+            Color::new(
+                ((rgba >> 24) & 0xFF) as u8,
+                ((rgba >> 16) & 0xFF) as u8,
+                ((rgba >> 8) & 0xFF) as u8,
+                (rgba & 0xFF) as u8,
+            )
+        }
+        SystemColors {
+            window_background: unpack(self.window_background),
+            control_background: unpack(self.control_background),
+            text: unpack(self.text),
+            secondary_text: unpack(self.secondary_text),
+            disabled_text: unpack(self.disabled_text),
+            accent: unpack(self.accent),
+            selection_background: unpack(self.selection_background),
+            selection_text: unpack(self.selection_text),
+            separator: unpack(self.separator),
+            border: unpack(self.border),
+        }
+    }
+}
+
+unsafe impl ExternType for QtSystemPalette {
+    type Id = type_id!("QtSystemPalette");
+    type Kind = cxx::kind::Trivial;
+}
+
 #[cxx::bridge]
 mod ffi {
     unsafe extern "C++-unwind" {
         include!("winio-ui-qt/src/widgets/widget.hpp");
 
         fn is_dark() -> Result<bool>;
+        fn qt_system_palette() -> Result<QtSystemPalette>;
 
         type QWidget;
         type QSize = super::QSize;
         type QRect = super::QRect;
         type QString = crate::common::QString;
         type QWidgetPointer = super::QWidgetPointer;
+        type QtSystemPalette = super::QtSystemPalette;
 
         unsafe fn new_widget(parent: *mut QWidget) -> Result<UniquePtr<QWidget>>;
         unsafe fn widget_weak(w: *mut QWidget) -> Result<QWidgetPointer>;
@@ -258,6 +310,7 @@ mod ffi {
         fn y(self: &QWidget) -> Result<i32>;
         fn width(self: &QWidget) -> Result<i32>;
         fn height(self: &QWidget) -> Result<i32>;
+        fn devicePixelRatioF(self: &QWidget) -> Result<f64>;
         #[cxx_name = "move"]
         fn move_(self: Pin<&mut QWidget>, x: i32, y: i32) -> Result<()>;
         fn resize(self: Pin<&mut QWidget>, w: i32, h: i32) -> Result<()>;
@@ -275,5 +328,31 @@ mod ffi {
         fn childrenRect(self: &QWidget) -> Result<QRect>;
         fn deleteLater(self: Pin<&mut QWidget>) -> Result<()>;
         unsafe fn setParent(self: Pin<&mut QWidget>, parent: *mut QWidget) -> Result<()>;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qt_system_palette_unpacks_rgba_channels() {
+        let palette = QtSystemPalette {
+            window_background: 0x112233FF,
+            control_background: 0x445566FF,
+            text: 0xFFFFFFFE,
+            secondary_text: 0xAABBCC80,
+            disabled_text: 0x778899FF,
+            accent: 0x0078D4FF,
+            selection_background: 0x123456FF,
+            selection_text: 0xFEDCBAFF,
+            separator: 0x222222FF,
+            border: 0x333333FF,
+        };
+        let colors = palette.into_system_colors();
+        assert_eq!(colors.window_background, Color::new(0x11, 0x22, 0x33, 0xFF));
+        assert_eq!(colors.secondary_text, Color::new(0xAA, 0xBB, 0xCC, 0x80));
+        assert_eq!(colors.accent, Color::new(0x00, 0x78, 0xD4, 0xFF));
+        assert_eq!(colors.border, Color::new(0x33, 0x33, 0x33, 0xFF));
     }
 }

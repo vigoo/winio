@@ -35,6 +35,10 @@ impl Window {
         not_impl()
     }
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        not_impl()
+    }
+
     pub fn text(&self) -> Result<String>;
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
@@ -77,6 +81,10 @@ impl Window {
     }
 
     pub async fn wait_theme_changed(&self) {
+        not_impl()
+    }
+
+    pub async fn wait_scale_factor_changed(&self) {
         not_impl()
     }
 }

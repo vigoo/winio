@@ -1,4 +1,9 @@
-use std::{cell::RefCell, mem::MaybeUninit, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    mem::MaybeUninit,
+    rc::Rc,
+    sync::Arc,
+};
 
 use inherit_methods_macro::inherit_methods;
 use send_wrapper::SendWrapper;
@@ -38,6 +43,7 @@ pub struct Window {
     on_size: SendWrapper<Rc<Callback>>,
     on_move: SendWrapper<Rc<Callback>>,
     on_close: SendWrapper<Rc<Callback>>,
+    on_scale: SendWrapper<Rc<Callback>>,
     theme_watcher: ColorThemeWatcher,
     handle: MUX::Window,
     app_window: AppWindow,
@@ -116,17 +122,21 @@ impl Window {
         };
         let on_size = SendWrapper::new(Rc::new(Callback::new()));
         let on_move = SendWrapper::new(Rc::new(Callback::new()));
+        let on_scale = SendWrapper::new(Rc::new(Callback::new()));
         {
             let on_size = on_size.clone();
             let on_move = on_move.clone();
+            let on_scale = on_scale.clone();
             app_window
                 .Changed(move |_, args| {
                     let args = args.ok()?;
                     if args.DidPositionChange()? {
                         on_move.signal::<GlobalRuntime>(());
+                        on_scale.signal::<GlobalRuntime>(());
                     }
                     if args.DidSizeChange()? {
                         on_size.signal::<GlobalRuntime>(());
+                        on_scale.signal::<GlobalRuntime>(());
                     }
                     Ok(())
                 })?
@@ -134,9 +144,24 @@ impl Window {
         }
         {
             let on_size = on_size.clone();
+            let on_scale = on_scale.clone();
+            let xaml_root_registered = SendWrapper::new(Rc::new(Cell::new(false)));
             canvas
-                .Loaded(move |_, _| {
+                .Loaded(move |sender, _| {
                     on_size.signal::<GlobalRuntime>(());
+                    on_scale.signal::<GlobalRuntime>(());
+                    if !xaml_root_registered.get()
+                        && let Ok(canvas) = sender.ok()?.cast::<MUXC::Canvas>()
+                        && let Ok(root) = canvas.XamlRoot()
+                    {
+                        let on_scale = on_scale.clone();
+                        root.Changed(move |_, _| {
+                            on_scale.signal::<GlobalRuntime>(());
+                            Ok(())
+                        })?
+                        .forget();
+                        xaml_root_registered.set(true);
+                    }
                     Ok(())
                 })?
                 .forget();
@@ -147,6 +172,7 @@ impl Window {
             on_size,
             on_move,
             on_close,
+            on_scale,
             theme_watcher,
             handle,
             app_window,
@@ -178,6 +204,17 @@ impl Window {
 
     fn scale(&self) -> f64 {
         self.dpi() as f64 / 96.0
+    }
+
+    pub fn scale_factor(&self) -> Result<f64> {
+        let scale = self
+            .canvas
+            .XamlRoot()
+            .and_then(|root| root.RasterizationScale())
+            .ok()
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .unwrap_or_else(|| self.scale());
+        Ok(scale)
     }
 
     pub fn loc(&self) -> Result<Point> {
@@ -317,6 +354,10 @@ impl Window {
 
     pub async fn wait_theme_changed(&self) {
         self.theme_watcher.wait().await
+    }
+
+    pub async fn wait_scale_factor_changed(&self) {
+        self.on_scale.wait().await
     }
 }
 

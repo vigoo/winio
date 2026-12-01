@@ -94,6 +94,79 @@ pub enum VAlign {
 /// Color type.
 pub type Color = RGBA8;
 
+/// Semantic system palette colors matching the current OS theme.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+pub struct SystemColors {
+    /// Primary window background color.
+    pub window_background: Color,
+    /// Surface/control background color (e.g. input fields, cards, lists).
+    pub control_background: Color,
+    /// Primary foreground text color.
+    pub text: Color,
+    /// Secondary / muted text color.
+    pub secondary_text: Color,
+    /// Disabled text color.
+    pub disabled_text: Color,
+    /// System accent color.
+    pub accent: Color,
+    /// Highlight / selection background color.
+    pub selection_background: Color,
+    /// Foreground text color drawn on top of
+    /// [`SystemColors::selection_background`].
+    pub selection_text: Color,
+    /// Subtle divider / separator color.
+    pub separator: Color,
+    /// Control border / outline color.
+    pub border: Color,
+}
+
+impl SystemColors {
+    /// Construct a standard light-mode palette using the given accent color.
+    pub const fn light_default(accent: Color) -> Self {
+        Self {
+            window_background: Color::new(0xF3, 0xF3, 0xF3, 0xFF),
+            control_background: Color::new(0xFF, 0xFF, 0xFF, 0xFF),
+            text: Color::new(0x1A, 0x1A, 0x1A, 0xFF),
+            secondary_text: Color::new(0x5F, 0x5F, 0x5F, 0xFF),
+            disabled_text: Color::new(0x9A, 0x9A, 0x9A, 0xFF),
+            accent,
+            selection_background: accent,
+            selection_text: contrast_text(accent),
+            separator: Color::new(0xE0, 0xE0, 0xE0, 0xFF),
+            border: Color::new(0xC8, 0xC8, 0xC8, 0xFF),
+        }
+    }
+
+    /// Construct a standard dark-mode palette using the given accent color.
+    pub const fn dark_default(accent: Color) -> Self {
+        Self {
+            window_background: Color::new(0x20, 0x20, 0x20, 0xFF),
+            control_background: Color::new(0x21, 0x21, 0x21, 0xFF),
+            text: Color::new(0xFF, 0xFF, 0xFF, 0xFF),
+            secondary_text: Color::new(0xB8, 0xB8, 0xB8, 0xFF),
+            disabled_text: Color::new(0x7A, 0x7A, 0x7A, 0xFF),
+            accent,
+            selection_background: accent,
+            selection_text: contrast_text(accent),
+            separator: Color::new(0x38, 0x38, 0x38, 0xFF),
+            border: Color::new(0x4A, 0x4A, 0x4A, 0xFF),
+        }
+    }
+}
+
+/// Choose a readable foreground color (black or white) for the given background
+/// color using BT.601 relative luma.
+#[inline]
+const fn contrast_text(bg: Color) -> Color {
+    // Integer luma threshold: 0.299*R + 0.587*G + 0.114*B >= 140
+    let luma = (bg.r as u32 * 299 + bg.g as u32 * 587 + bg.b as u32 * 114) / 1000;
+    if luma >= 140 {
+        Color::new(0x00, 0x00, 0x00, 0xFF)
+    } else {
+        Color::new(0xFF, 0xFF, 0xFF, 0xFF)
+    }
+}
+
 /// Font for widgets.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Font {
@@ -193,4 +266,46 @@ pub enum TickPosition {
     BottomRight,
     /// Ticks on both sides.
     Both,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_colors_light_and_dark_defaults() {
+        let dark_accent = Color::new(0x00, 0x5A, 0x9E, 0xFF);
+        let light = SystemColors::light_default(dark_accent);
+        assert_eq!(light.accent, dark_accent);
+        assert_eq!(light.selection_background, dark_accent);
+        assert_eq!(light.selection_text, Color::new(0xFF, 0xFF, 0xFF, 0xFF));
+        assert!(light.window_background.r > light.text.r);
+
+        let bright_accent = Color::new(0xFF, 0xE0, 0x40, 0xFF);
+        let dark = SystemColors::dark_default(bright_accent);
+        assert_eq!(dark.accent, bright_accent);
+        assert_eq!(dark.selection_background, bright_accent);
+        assert_eq!(dark.selection_text, Color::new(0x00, 0x00, 0x00, 0xFF));
+        assert!(dark.text.r > dark.window_background.r);
+    }
+
+    #[test]
+    fn contrast_text_switches_at_luma_threshold() {
+        assert_eq!(
+            contrast_text(Color::new(0x00, 0x00, 0x00, 0xFF)),
+            Color::new(0xFF, 0xFF, 0xFF, 0xFF)
+        );
+        assert_eq!(
+            contrast_text(Color::new(0xFF, 0xFF, 0xFF, 0xFF)),
+            Color::new(0x00, 0x00, 0x00, 0xFF)
+        );
+        assert_eq!(
+            contrast_text(Color::new(139, 139, 139, 0xFF)),
+            Color::new(0xFF, 0xFF, 0xFF, 0xFF)
+        );
+        assert_eq!(
+            contrast_text(Color::new(140, 140, 140, 0xFF)),
+            Color::new(0x00, 0x00, 0x00, 0xFF)
+        );
+    }
 }

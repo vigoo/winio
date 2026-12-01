@@ -473,6 +473,7 @@ impl Component for MiscPage {
         }
 
         let size = self.canvas.size()?;
+        let scale = self.canvas.scale_factor().ok();
         let is_dark = ColorTheme::current()? == ColorTheme::Dark;
         let back_color = if is_dark {
             Color::new(255, 255, 255, 255)
@@ -540,6 +541,45 @@ impl Component for MiscPage {
             Point::new(cx, cy),
             "Hello world!",
         )?;
+        if let Some(scale) = scale {
+            let scale_font = FontBuilder::new().family("Arial").size(11.0).build();
+            ctx.draw_str(
+                &brush,
+                scale_font,
+                RelativePoint::new(0.0, 0.0),
+                Point::new(4.0, 4.0),
+                format!("Scale: {scale:.2}x"),
+            )?;
+        }
+        if size.width > 0.0
+            && size.height > 0.0
+            && let Ok(colors) = SystemColors::current()
+        {
+            let swatches = [
+                colors.window_background,
+                colors.control_background,
+                colors.text,
+                colors.secondary_text,
+                colors.disabled_text,
+                colors.accent,
+                colors.selection_background,
+                colors.selection_text,
+                colors.separator,
+                colors.border,
+            ];
+            let swatch_h = 10.0;
+            let swatch_w = (size.width / swatches.len() as f64).max(1.0);
+            let y = (size.height - swatch_h).max(0.0);
+            let border_pen = BrushPen::new(SolidColorBrush::new(colors.border), 1.0);
+            for (i, c) in swatches.into_iter().enumerate() {
+                let rect = Rect::new(
+                    Point::new(i as f64 * swatch_w, y),
+                    Size::new(swatch_w, swatch_h),
+                );
+                ctx.fill_rect(SolidColorBrush::new(c), rect)?;
+                ctx.draw_rect(&border_pen, rect)?;
+            }
+        }
         Ok(())
     }
 

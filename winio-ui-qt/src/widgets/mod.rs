@@ -126,7 +126,7 @@ pub(crate) fn static_cast_mut<T>(p: Pin<&mut impl StaticCastTo<T>>) -> Pin<&mut 
 
 use std::pin::Pin;
 
-use winio_primitive::ColorTheme;
+use winio_primitive::{ColorTheme, SystemColors};
 
 pub fn color_theme() -> crate::Result<ColorTheme> {
     if is_dark()? {
@@ -134,4 +134,8 @@ pub fn color_theme() -> crate::Result<ColorTheme> {
     } else {
         Ok(ColorTheme::Light)
     }
+}
+
+pub fn system_colors() -> crate::Result<SystemColors> {
+    Ok(qt_system_palette()?.into_system_colors())
 }

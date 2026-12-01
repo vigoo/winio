@@ -15,13 +15,13 @@ use gtk4::{
     },
     gdk::{
         ScrollUnit, Texture,
-        prelude::{TextureExt, TextureExtManual},
+        prelude::{SurfaceExt, TextureExt, TextureExtManual},
     },
     glib::{Propagation, object::Cast},
     pango::{
         Context as PangoContext, FontDescription, Layout, SCALE as PANGO_SCALE, Style, Weight,
     },
-    prelude::{DrawingAreaExtManual, EventControllerExt, GestureSingleExt, WidgetExt},
+    prelude::{DrawingAreaExtManual, EventControllerExt, GestureSingleExt, NativeExt, WidgetExt},
 };
 use image::{DynamicImage, ImageBuffer};
 use inherit_methods_macro::inherit_methods;
@@ -159,6 +159,17 @@ impl CanvasImpl {
         &self.area
     }
 
+    pub fn scale_factor(&self) -> Result<f64> {
+        let scale = self
+            .area
+            .native()
+            .and_then(|n| n.surface())
+            .map(|s| s.scale())
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .unwrap_or_else(|| self.area.scale_factor().max(1) as f64);
+        Ok(scale)
+    }
+
     pub async fn wait_mouse_down(&self) -> MouseButton {
         self.on_pressed.wait().await
     }
@@ -241,6 +252,8 @@ impl Canvas {
     pub fn tooltip(&self) -> Result<String>;
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn scale_factor(&self) -> Result<f64>;
 
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         let surface = RecordingSurface::create(Content::ColorAlpha, None)?;

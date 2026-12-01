@@ -35,6 +35,10 @@ impl Window {
     /// The inner client size.
     pub fn client_size(&self) -> Result<Size>;
 
+    /// The display scale factor of this window (`1.0` for standard 96/72 DPI,
+    /// `2.0` for 200%/Retina, etc.).
+    pub fn scale_factor(&self) -> Result<f64>;
+
     /// Set window icon by resource ID.
     #[cfg(windows)]
     pub fn set_icon_by_id(&mut self, id: u16) -> Result<()>;
@@ -117,6 +121,9 @@ pub enum WindowEvent {
     Resize,
     /// The window theme has been changed.
     ThemeChanged,
+    /// The window display scale factor has changed (e.g. moved to a monitor
+    /// with a different DPI).
+    ScaleFactorChanged(f64),
 }
 
 /// Messages of [`Window`].
@@ -179,8 +186,26 @@ impl Component for Window {
                 sender.output(WindowEvent::ThemeChanged);
             }
         };
+        let fut_scale = async {
+            let mut last_scale = self
+                .widget
+                .scale_factor()
+                .ok()
+                .filter(|s| s.is_finite() && *s > 0.0);
+            loop {
+                self.widget.wait_scale_factor_changed().await;
+                if let Ok(scale) = self.widget.scale_factor()
+                    && scale.is_finite()
+                    && scale > 0.0
+                    && last_scale != Some(scale)
+                {
+                    last_scale = Some(scale);
+                    sender.output(WindowEvent::ScaleFactorChanged(scale));
+                }
+            }
+        };
 
-        futures_util::join!(fut_close, fut_move, fut_resize, fut_theme).0
+        futures_util::join!(fut_close, fut_move, fut_resize, fut_theme, fut_scale).0
     }
 
     async fn update(

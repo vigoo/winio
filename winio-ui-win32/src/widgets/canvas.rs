@@ -81,6 +81,8 @@ impl CanvasImpl {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn scale_factor(&self) -> Result<f64>;
+
     pub async fn wait_mouse_down(&self) -> MouseButton {
         loop {
             let (msg, b) = futures_util::select! {
@@ -240,6 +242,8 @@ impl Canvas {
     pub fn tooltip(&self) -> Result<String>;
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn scale_factor(&self) -> Result<f64>;
 
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         unsafe {
