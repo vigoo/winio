@@ -9,7 +9,7 @@ use compio::{
 use crate::Result;
 
 cfg_if::cfg_if! {
-    if #[cfg(any(target_os = "android", target_os = "ios"))] {
+    if #[cfg(any(target_os = "android", all(target_os = "ios", feature = "ui-kit")))] {
         use crate::sys as internal;
     } else {
         #[path = "desktop.rs"]

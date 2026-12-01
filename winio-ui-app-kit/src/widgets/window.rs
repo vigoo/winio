@@ -21,8 +21,8 @@ use winio_handle::{
 use winio_primitive::{Measurement, Point, Rect, Size};
 
 use crate::{
-    Error, GlobalRuntime, Result, catch, from_cgsize, from_nsstring, to_cgsize, transform_cgrect,
-    transform_rect,
+    Error, GlobalRuntime, Result, Vibrancy, catch, from_cgsize, from_nsstring, to_cgsize,
+    transform_cgrect, transform_rect,
 };
 
 #[derive(Debug)]
@@ -57,6 +57,7 @@ impl Window {
 
                 let delegate = WindowDelegate::new(mtm);
                 let del_obj = ProtocolObject::from_ref(&*delegate);
+                wnd.setReleasedWhenClosed(false);
                 wnd.setDelegate(Some(del_obj));
                 wnd.setAcceptsMouseMovedEvents(true);
                 wnd.makeKeyWindow();
@@ -214,9 +215,13 @@ impl AsContainer for Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        unsafe {
+        let _ = catch(|| unsafe {
             NSDistributedNotificationCenter::defaultCenter().removeObserver(&self.delegate);
-        }
+        });
+        let _ = catch(|| {
+            self.wnd.setDelegate(None);
+            self.wnd.close();
+        });
     }
 }
 
@@ -276,56 +281,6 @@ impl WindowDelegate {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![mtm.alloc::<Self>(), init] }
     }
-}
-
-/// <https://developer.apple.com/documentation/appkit/nsvisualeffectview/material>
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
-#[non_exhaustive]
-pub enum Vibrancy {
-    #[deprecated(
-        note = "A default material appropriate for the view's effectiveAppearance.  You should \
-                instead choose an appropriate semantic material."
-    )]
-    AppearanceBased     = 0,
-    #[deprecated(note = "Use a semantic material instead.")]
-    Light               = 1,
-    #[deprecated(note = "Use a semantic material instead.")]
-    Dark                = 2,
-    #[deprecated(note = "Use a semantic material instead.")]
-    MediumLight         = 8,
-    #[deprecated(note = "Use a semantic material instead.")]
-    UltraDark           = 9,
-
-    /// macOS 10.10+
-    Titlebar            = 3,
-    /// macOS 10.10+
-    Selection           = 4,
-
-    /// macOS 10.11+
-    Menu                = 5,
-    /// macOS 10.11+
-    Popover             = 6,
-    /// macOS 10.11+
-    Sidebar             = 7,
-
-    /// macOS 10.14+
-    HeaderView          = 10,
-    /// macOS 10.14+
-    Sheet               = 11,
-    /// macOS 10.14+
-    WindowBackground    = 12,
-    /// macOS 10.14+
-    HudWindow           = 13,
-    /// macOS 10.14+
-    FullScreenUI        = 15,
-    /// macOS 10.14+
-    Tooltip             = 17,
-    /// macOS 10.14+
-    ContentBackground   = 18,
-    /// macOS 10.14+
-    UnderWindowBackground = 21,
-    /// macOS 10.14+
-    UnderPageBackground = 22,
 }
 
 #[derive(Debug)]

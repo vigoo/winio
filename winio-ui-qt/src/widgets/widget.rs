@@ -91,8 +91,8 @@ where
     }
 
     pub fn loc(&self) -> Result<Point> {
-        let rect = self.as_ref_qwidget().rect()?;
-        Ok(Point::new(rect.x1 as _, rect.y1 as _))
+        let w = self.as_ref_qwidget();
+        Ok(Point::new(w.x()? as _, w.y()? as _))
     }
 
     pub fn set_loc(&mut self, p: Point) -> Result<()> {
@@ -101,11 +101,8 @@ where
     }
 
     pub fn size(&self) -> Result<Size> {
-        let rect = self.as_ref_qwidget().rect()?;
-        Ok(Size::new(
-            (rect.x2 - rect.x1) as _,
-            (rect.y2 - rect.y1) as _,
-        ))
+        let w = self.as_ref_qwidget();
+        Ok(Size::new(w.width()? as _, w.height()? as _))
     }
 
     pub fn set_size(&mut self, s: Size) -> Result<()> {
@@ -257,11 +254,13 @@ mod ffi {
         fn isNull(self: &QWidgetPointer) -> bool;
 
         fn parentWidget(self: &QWidget) -> Result<*mut QWidget>;
-        fn rect(self: &QWidget) -> Result<QRect>;
+        fn x(self: &QWidget) -> Result<i32>;
+        fn y(self: &QWidget) -> Result<i32>;
+        fn width(self: &QWidget) -> Result<i32>;
+        fn height(self: &QWidget) -> Result<i32>;
         #[cxx_name = "move"]
         fn move_(self: Pin<&mut QWidget>, x: i32, y: i32) -> Result<()>;
         fn resize(self: Pin<&mut QWidget>, w: i32, h: i32) -> Result<()>;
-        fn geometry(self: &QWidget) -> Result<&QRect>;
         fn sizeHint(self: &QWidget) -> Result<QSize>;
         fn minimumSizeHint(self: &QWidget) -> Result<QSize>;
         fn update(self: Pin<&mut QWidget>) -> Result<()>;

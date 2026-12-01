@@ -78,8 +78,8 @@ impl Window {
     }
 
     pub fn loc(&self) -> Result<Point> {
-        let rect = self.as_ref_qwidget().rect()?;
-        Ok(Point::new(rect.x1 as _, rect.y1 as _))
+        let w = self.as_ref_qwidget();
+        Ok(Point::new(w.x()? as _, w.y()? as _))
     }
 
     pub fn set_loc(&mut self, p: Point) -> Result<()> {
@@ -88,11 +88,8 @@ impl Window {
     }
 
     pub fn size(&self) -> Result<Size> {
-        let rect = self.as_ref_qwidget().rect()?;
-        Ok(Size::new(
-            (rect.x2 - rect.x1 + 1) as _,
-            (rect.y2 - rect.y1 + 1) as _,
-        ))
+        let w = self.as_ref_qwidget();
+        Ok(Size::new(w.width()? as _, w.height()? as _))
     }
 
     pub fn set_size(&mut self, s: Size) -> Result<()> {
@@ -101,11 +98,8 @@ impl Window {
     }
 
     pub fn client_size(&self) -> Result<Size> {
-        let rect = self.as_ref_content().rect()?;
-        Ok(Size::new(
-            (rect.x2 - rect.x1 + 1) as _,
-            (rect.y2 - rect.y1 + 1) as _,
-        ))
+        let c = self.as_ref_content();
+        Ok(Size::new(c.width()? as _, c.height()? as _))
     }
 
     pub fn text(&self) -> Result<String> {

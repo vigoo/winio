@@ -147,7 +147,7 @@ impl CanvasImpl {
     }
 
     fn is_in(&self, lparam: LPARAM, screen: bool) -> Option<Point> {
-        let (x, y) = ((lparam & 0xFFFF) as i32, ((lparam >> 16) & 0xFFFF) as i32);
+        let (x, y) = unpack_lparam_point(lparam);
         let mut p = POINT { x, y };
         let handle = self.handle.as_widget().as_win32();
         let parent = if screen {
@@ -172,6 +172,14 @@ impl CanvasImpl {
             None
         }
     }
+}
+
+#[inline]
+fn unpack_lparam_point(lparam: LPARAM) -> (i32, i32) {
+    (
+        (lparam & 0xFFFF) as i16 as i32,
+        ((lparam >> 16) & 0xFFFF) as i16 as i32,
+    )
 }
 
 winio_handle::impl_as_widget!(CanvasImpl, handle);
@@ -322,5 +330,26 @@ impl ContextOwner for Canvas {
                 Err(e) => Err(e),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack_lparam(x: i16, y: i16) -> LPARAM {
+        ((x as u16 as usize) | ((y as u16 as usize) << 16)) as LPARAM
+    }
+
+    #[test]
+    fn unpack_lparam_point_sign_extends_negative_coords() {
+        assert_eq!(unpack_lparam_point(pack_lparam(0, 0)), (0, 0));
+        assert_eq!(unpack_lparam_point(pack_lparam(1920, 1080)), (1920, 1080));
+        assert_eq!(unpack_lparam_point(pack_lparam(-100, -200)), (-100, -200));
+        assert_eq!(unpack_lparam_point(pack_lparam(-1, -1)), (-1, -1));
+        assert_eq!(
+            unpack_lparam_point(pack_lparam(i16::MIN, i16::MAX)),
+            (i16::MIN as i32, i16::MAX as i32)
+        );
     }
 }

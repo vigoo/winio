@@ -60,3 +60,26 @@ fn div_point(p: Point, s: Size) -> Point {
 fn div_size(s1: Size, s2: Size) -> Size {
     Size::new(s1.width / s2.width, s1.height / s2.height)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_scaled_round_trips_physical_regions() {
+        let dpi = Size::new(2.0, 2.0);
+        let region = Rect::new(Point::new(-2880.0, 0.0), Size::new(2880.0, 1800.0));
+        let client = Rect::new(Point::new(-2880.0, 50.0), Size::new(2880.0, 1610.0));
+        let monitor = Monitor::new(region, client, dpi);
+
+        assert_eq!(monitor.dpi(), dpi);
+        assert_eq!(
+            monitor.region_scaled(),
+            Rect::new(Point::new(-1440.0, 0.0), Size::new(1440.0, 900.0))
+        );
+        assert_eq!(
+            monitor.client_scaled(),
+            Rect::new(Point::new(-1440.0, 25.0), Size::new(1440.0, 805.0))
+        );
+    }
+}

@@ -1,6 +1,8 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
 use winio_primitive::{Point, Size};
+#[cfg(target_os = "macos")]
+pub use winio_ui_apple_common::Vibrancy;
 #[cfg(windows)]
 pub use winio_ui_windows_common::Backdrop;
 
@@ -49,6 +51,16 @@ impl Window {
 
     #[cfg(windows)]
     pub fn set_backdrop(&mut self, _backdrop: Backdrop) -> Result<()> {
+        not_impl()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn vibrancy(&self) -> Result<Option<Vibrancy>> {
+        not_impl()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_vibrancy(&mut self, _v: Option<Vibrancy>) -> Result<()> {
         not_impl()
     }
 

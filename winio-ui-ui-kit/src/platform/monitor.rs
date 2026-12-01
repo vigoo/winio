@@ -19,7 +19,7 @@ pub fn monitor_get_all() -> Result<Vec<Monitor>> {
                 let scale = screen.scale();
                 let dpi = Size::new(scale, scale);
 
-                res.push(Monitor::new(frame, frame, dpi));
+                res.push(Monitor::new(frame * scale, frame * scale, dpi));
             }
         }
     })?;

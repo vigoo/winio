@@ -97,3 +97,8 @@ pub use timer::*;
 
 mod data;
 pub use data::*;
+
+#[cfg(target_os = "macos")]
+mod vibrancy;
+#[cfg(target_os = "macos")]
+pub use vibrancy::*;

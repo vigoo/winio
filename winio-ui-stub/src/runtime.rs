@@ -9,7 +9,7 @@ impl App {
         not_impl()
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_vendor = "apple", target_os = "android")))]
     pub fn set_app_id(&mut self, _app_id: &str) -> Result<()> {
         not_impl()
     }

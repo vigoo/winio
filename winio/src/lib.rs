@@ -12,11 +12,15 @@ pub use winio_handle as handle;
 pub use winio_layout as layout;
 #[doc(inline)]
 pub use winio_primitive as primitive;
+#[cfg(not(target_os = "android"))]
+use winio_ui_stub as _;
 
 cfg_if::cfg_if! {
     if #[cfg(windows)] {
         #[cfg(all(feature = "win32", feature = "winui"))]
         compile_error!("You must choose only one of these features: [\"win32\", \"winui\"]");
+        #[cfg(all(feature = "stub", any(feature = "win32", feature = "winui")))]
+        compile_error!("Cannot enable `stub` alongside `win32` or `winui`; use `--no-default-features --features stub`.");
 
         cfg_if::cfg_if! {
             if #[cfg(feature = "winui")] {
@@ -28,16 +32,36 @@ cfg_if::cfg_if! {
             }
         }
     } else if #[cfg(target_os = "macos")] {
-        use winio_ui_app_kit as sys;
+        #[cfg(all(feature = "stub", feature = "app-kit"))]
+        compile_error!("Cannot enable `stub` alongside `app-kit`; use `--no-default-features --features stub`.");
+
+        cfg_if::cfg_if! {
+            if #[cfg(feature = "app-kit")] {
+                use winio_ui_app_kit as sys;
+            } else {
+                use winio_ui_stub as sys;
+            }
+        }
     } else if #[cfg(target_os = "android")] {
         use winio_ui_android as sys;
     } else if #[cfg(target_os = "ios")] {
-        use winio_ui_ui_kit as sys;
+        #[cfg(all(feature = "stub", feature = "ui-kit"))]
+        compile_error!("Cannot enable `stub` alongside `ui-kit`; use `--no-default-features --features stub`.");
+
+        cfg_if::cfg_if! {
+            if #[cfg(feature = "ui-kit")] {
+                use winio_ui_ui_kit as sys;
+            } else {
+                use winio_ui_stub as sys;
+            }
+        }
     } else if #[cfg(target_vendor = "apple")] {
         compile_error!("Other Apple platforms (like watchOS and tvOS) are not supported yet.");
     } else {
         #[cfg(all(feature = "gtk", feature = "qt"))]
         compile_error!("You must choose only one of these features: [\"gtk\", \"qt\"]");
+        #[cfg(all(feature = "stub", any(feature = "gtk", feature = "qt")))]
+        compile_error!("Cannot enable `stub` alongside `gtk` or `qt`; use `--no-default-features --features stub`.");
 
         cfg_if::cfg_if! {
             if #[cfg(feature = "qt")] {
