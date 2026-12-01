@@ -1,5 +1,5 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     ffi::c_void,
     future::Future,
     ptr::null_mut,
@@ -16,11 +16,11 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
-    NSApplicationTerminateReply, NSEventMask,
+    NSApplicationTerminateReply, NSEventMask, NSModalSession, NSWindow,
 };
 use objc2_core_foundation::{
-    CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, kCFRunLoopCommonModes,
-    kCFRunLoopDefaultMode,
+    CFRetained, CFRunLoop, CFRunLoopSource, CFRunLoopSourceContext, CFString,
+    kCFRunLoopCommonModes, kCFRunLoopDefaultMode,
 };
 use objc2_foundation::{
     MainThreadMarker, NSDate, NSDefaultRunLoopMode, NSObject, NSObjectProtocol,
@@ -42,6 +42,34 @@ thread_local! {
     static PENDING_OS_TERMINATE: Cell<bool> = const { Cell::new(false) };
     static IN_SHOULD_TERMINATE: Cell<bool> = const { Cell::new(false) };
     static SYNC_TERMINATE_REPLY: Cell<Option<bool>> = const { Cell::new(None) };
+    static ACTIVE_MODAL_SESSIONS: RefCell<Vec<NSModalSession>> = const { RefCell::new(Vec::new()) };
+    static IN_RUN_MODAL_SESSION: Cell<bool> = const { Cell::new(false) };
+    static DEFERRED_END_MODAL_SESSIONS: RefCell<Vec<NSModalSession>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn begin_modal_session(ns_app: &NSApplication, window: &NSWindow) -> NSModalSession {
+    let session = ns_app.beginModalSessionForWindow(window);
+    ACTIVE_MODAL_SESSIONS.with_borrow_mut(|sessions| sessions.push(session));
+    session
+}
+
+pub(crate) fn end_modal_session(ns_app: &NSApplication, session: NSModalSession) {
+    ACTIVE_MODAL_SESSIONS.with_borrow_mut(|sessions| {
+        if let Some(idx) = sessions.iter().rposition(|&s| s == session) {
+            sessions.remove(idx);
+        }
+    });
+    // Ending a modal session while inside `runModalSession:` is unsafe; abort
+    // the active pass and finish `endModalSession:` once `runModalSession:`
+    // returns.
+    if IN_RUN_MODAL_SESSION.with(Cell::get) {
+        ns_app.abortModal();
+        DEFERRED_END_MODAL_SESSIONS.with_borrow_mut(|deferred| deferred.push(session));
+    } else {
+        unsafe {
+            ns_app.endModalSession(session);
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -108,6 +136,7 @@ pub struct App {
     delegate: Retained<WinioAppDelegate>,
     run_loop: CFRetained<CFRunLoop>,
     wake_source: CFRetained<CFRunLoopSource>,
+    modal_run_loop_mode: CFRetained<CFString>,
     waker: Waker,
 }
 
@@ -144,12 +173,14 @@ impl App {
         let wake_source =
             unsafe { CFRunLoopSource::new(None, 0, &mut ctx) }.ok_or(Error::NullPointer)?;
         run_loop.add_source(Some(&wake_source), unsafe { kCFRunLoopCommonModes });
+        let modal_run_loop_mode = CFString::from_static_str("NSModalPanelRunLoopMode");
         let waker = run_loop_waker(run_loop.clone(), wake_source.clone());
         Ok(Self {
             ns_app,
             delegate,
             run_loop,
             wake_source,
+            modal_run_loop_mode,
             waker,
         })
     }
@@ -161,24 +192,46 @@ impl App {
         winio_pollable::block_on(future, self.waker.clone(), || {
             autoreleasepool(|_| {
                 let (timeout, waker) = get_context();
+                let has_modal = ACTIVE_MODAL_SESSIONS.with_borrow(|s| !s.is_empty());
+                let cf_mode = if has_modal {
+                    Some(&*self.modal_run_loop_mode)
+                } else {
+                    unsafe { kCFRunLoopDefaultMode }
+                };
                 CFRunLoop::run_in_mode(
-                    unsafe { kCFRunLoopDefaultMode },
+                    cf_mode,
                     timeout.unwrap_or(Duration::MAX).as_secs_f64(),
                     true,
                 );
                 if let Some(waker) = waker {
                     waker.wake();
                 }
-                unsafe {
-                    while let Some(event) =
-                        self.ns_app.nextEventMatchingMask_untilDate_inMode_dequeue(
-                            NSEventMask::Any,
-                            Some(&NSDate::distantPast()),
-                            NSDefaultRunLoopMode,
-                            true,
-                        )
-                    {
-                        self.ns_app.sendEvent(&event);
+                let modal_session = ACTIVE_MODAL_SESSIONS.with_borrow(|s| s.last().copied());
+                if let Some(session) = modal_session {
+                    IN_RUN_MODAL_SESSION.with(|f| f.set(true));
+                    unsafe {
+                        let _ = self.ns_app.runModalSession(session);
+                    }
+                    IN_RUN_MODAL_SESSION.with(|f| f.set(false));
+                    let deferred: Vec<_> =
+                        DEFERRED_END_MODAL_SESSIONS.with_borrow_mut(std::mem::take);
+                    for ended in deferred {
+                        unsafe {
+                            self.ns_app.endModalSession(ended);
+                        }
+                    }
+                } else {
+                    unsafe {
+                        while let Some(event) =
+                            self.ns_app.nextEventMatchingMask_untilDate_inMode_dequeue(
+                                NSEventMask::Any,
+                                Some(&NSDate::distantPast()),
+                                NSDefaultRunLoopMode,
+                                true,
+                            )
+                        {
+                            self.ns_app.sendEvent(&event);
+                        }
                     }
                 }
             });

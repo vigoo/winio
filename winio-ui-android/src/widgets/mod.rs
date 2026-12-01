@@ -67,6 +67,12 @@ pub(crate) use widget::*;
 mod window;
 pub use window::*;
 
+mod dialog;
+pub use dialog::*;
+
+mod popover;
+pub use popover::*;
+
 #[cfg(feature = "wgpu")]
 mod wgpu;
 #[cfg(feature = "wgpu")]

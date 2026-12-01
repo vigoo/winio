@@ -6,6 +6,7 @@ use std::{
 
 use compio_log::error;
 use cxx::{ExternType, UniquePtr, memory::UniquePtrTarget, type_id};
+pub(crate) use ffi::widget_weak;
 pub use ffi::{QWidget, is_dark, qt_system_palette};
 use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsContainer, AsWidget, BorrowedContainer, BorrowedWidget};

@@ -53,6 +53,8 @@ fn main() {
             "src/menu/ffi",
             "src/tool_bar/ffi",
             "src/widgets/window",
+            "src/widgets/dialog",
+            "src/widgets/popover",
             "src/widgets/button",
             "src/widgets/menu_button",
             "src/widgets/canvas",

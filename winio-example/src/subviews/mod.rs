@@ -13,6 +13,9 @@ pub use canvas_input::*;
 mod canvas_perf;
 pub use canvas_perf::*;
 
+mod dialogs_popovers;
+pub use dialogs_popovers::*;
+
 mod menu_bar;
 pub use menu_bar::*;
 

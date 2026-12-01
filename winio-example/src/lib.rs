@@ -21,6 +21,7 @@ pub struct MainModel {
     misc: Child<MiscPage>,
     canvas_input: Child<CanvasInputPage>,
     canvas_perf: Child<CanvasPerfPage>,
+    dialogs_popovers: Child<DialogsPopoversPage>,
     fs: Child<FsPage>,
     net: Child<NetPage>,
     gallery: Child<GalleryPage>,
@@ -72,6 +73,10 @@ pub enum MainMessage {
     PushToCombo,
     PopFromCombo,
     ShowComboSelection,
+    OpenSettingsDialog {
+        resizable: bool,
+        sheet: bool,
+    },
     #[cfg(feature = "wgpu")]
     WgpuOption(bool),
 }
@@ -103,6 +108,7 @@ impl Component for MainModel {
             misc: MiscPage = (&*tabview),
             canvas_input: CanvasInputPage = (&*tabview),
             canvas_perf: CanvasPerfPage = (&*tabview),
+            dialogs_popovers: DialogsPopoversPage = ((&*tabview, window.as_window())),
             #[cfg(feature = "compio-compat")]
             fs: FsPage = (&*tabview),
             #[cfg(not(feature = "compio-compat"))]
@@ -173,6 +179,7 @@ impl Component for MainModel {
             misc,
             canvas_input,
             canvas_perf,
+            dialogs_popovers,
             fs,
             net,
             gallery,
@@ -213,6 +220,11 @@ impl Component for MainModel {
                 },
                 self.canvas_input => {},
                 self.canvas_perf => {},
+                self.dialogs_popovers => {
+                    DialogsPopoversPageEvent::OpenDialog { resizable, sheet } => {
+                        MainMessage::OpenSettingsDialog { resizable, sheet }
+                    }
+                },
                 self.fs => {
                     #[cfg(feature = "compio-compat")]
                     FsPageEvent::ChooseFile => MainMessage::ChooseFile,
@@ -273,6 +285,7 @@ impl Component for MainModel {
             Box::pin(self.misc.update()),
             Box::pin(self.canvas_input.update()),
             Box::pin(self.canvas_perf.update()),
+            Box::pin(self.dialogs_popovers.update()),
             Box::pin(self.fs.update()),
             Box::pin(self.net.update()),
             Box::pin(self.gallery.update()),
@@ -381,8 +394,12 @@ impl Component for MainModel {
                     .canvas_input
                     .emit(CanvasInputPageMessage::Redraw)
                     .await?;
+                let dialogs_popovers = self
+                    .dialogs_popovers
+                    .emit(DialogsPopoversPageMessage::Redraw)
+                    .await?;
                 let tool_bar = self.tool_bar.emit(ExampleToolBarMessage::Redraw).await?;
-                Ok(misc || canvas_input || tool_bar)
+                Ok(misc || canvas_input || dialogs_popovers || tool_bar)
             }
             MainMessage::ScaleFactorChanged(scale) => {
                 let title = format!("Widgets example ({scale:.2}x)");
@@ -392,7 +409,11 @@ impl Component for MainModel {
                     .canvas_input
                     .emit(CanvasInputPageMessage::Redraw)
                     .await?;
-                Ok(misc || canvas_input)
+                let dialogs_popovers = self
+                    .dialogs_popovers
+                    .emit(DialogsPopoversPageMessage::Redraw)
+                    .await?;
+                Ok(misc || canvas_input || dialogs_popovers)
             }
             #[cfg(feature = "compio-compat")]
             MainMessage::ChooseFile => {
@@ -486,6 +507,15 @@ impl Component for MainModel {
             MainMessage::PushToCombo => self.misc.emit(MiscPageMessage::Push).await,
             MainMessage::PopFromCombo => self.misc.emit(MiscPageMessage::Pop).await,
             MainMessage::ShowComboSelection => self.misc.emit(MiscPageMessage::Show).await,
+            MainMessage::OpenSettingsDialog { resizable, sheet } => {
+                let init = DialogInit::new(&self.window)
+                    .resizable(resizable)
+                    .sheet(sheet);
+                let res = SettingsDialog::run_until_event(init).await?;
+                self.dialogs_popovers
+                    .emit(DialogsPopoversPageMessage::DialogFinished(res))
+                    .await
+            }
             #[cfg(feature = "wgpu")]
             MainMessage::WgpuOption(v) => self.wgpu.emit(WgpuPageMessage::Clockwise(v)).await,
         }
@@ -513,16 +543,17 @@ impl Component for MainModel {
                 0 => self.misc.render()?,
                 1 => self.canvas_input.render()?,
                 2 => self.canvas_perf.render()?,
-                3 => self.fs.render()?,
-                4 => self.net.render()?,
-                5 => self.gallery.render()?,
-                6 => self.scroll.render()?,
-                7 => self.plotters.render()?,
-                8 => self.wgpu.render()?,
-                9 => self.media.render()?,
-                10 => self.webview.render()?,
-                11 => self.markdown.render()?,
-                12 => self.clipboard.render()?,
+                3 => self.dialogs_popovers.render()?,
+                4 => self.fs.render()?,
+                5 => self.net.render()?,
+                6 => self.gallery.render()?,
+                7 => self.scroll.render()?,
+                8 => self.plotters.render()?,
+                9 => self.wgpu.render()?,
+                10 => self.media.render()?,
+                11 => self.webview.render()?,
+                12 => self.markdown.render()?,
+                13 => self.clipboard.render()?,
                 _ => {}
             }
         }

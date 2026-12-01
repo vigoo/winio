@@ -463,7 +463,7 @@ pub(crate) fn get_root_window(e: &MUX::FrameworkElement) -> Option<MUX::Window> 
 }
 
 #[allow(unused)]
-struct ColorThemeWatcher {
+pub(crate) struct ColorThemeWatcher {
     settings: UISettings,
     notify: Arc<SyncCallback>,
     token: EventRevoker,

@@ -31,3 +31,6 @@ pub use msgbox::*;
 
 mod range;
 pub use range::*;
+
+mod popover;
+pub use popover::*;

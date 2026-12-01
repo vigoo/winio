@@ -4,6 +4,12 @@ pub use ext::*;
 mod window;
 pub use window::*;
 
+mod dialog;
+pub use dialog::*;
+
+mod popover;
+pub use popover::*;
+
 mod widget;
 pub(crate) use widget::*;
 

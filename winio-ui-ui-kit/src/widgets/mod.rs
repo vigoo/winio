@@ -11,6 +11,12 @@ pub use canvas::*;
 mod window;
 pub use window::*;
 
+mod dialog;
+pub use dialog::*;
+
+mod popover;
+pub use popover::*;
+
 mod drop_area;
 pub use drop_area::*;
 

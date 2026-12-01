@@ -58,6 +58,12 @@ pub(crate) fn font_desc_from_attrs(attr_list: Option<&AttrList>) -> Option<FontD
 mod window;
 pub use window::*;
 
+mod dialog;
+pub use dialog::*;
+
+mod popover;
+pub use popover::*;
+
 mod canvas;
 pub use canvas::*;
 

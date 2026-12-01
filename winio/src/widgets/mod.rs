@@ -3,6 +3,12 @@
 mod window;
 pub use window::*;
 
+mod dialog;
+pub use dialog::*;
+
+mod popover;
+pub use popover::*;
+
 mod view;
 pub use view::*;
 

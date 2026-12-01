@@ -37,11 +37,12 @@ use windows_sys::{
             Shell::GetWindowSubclass,
             WindowsAndMessaging::{
                 DefWindowProcW, DispatchMessageW, EnumChildWindows, GA_ROOT, GCLP_HBRBACKGROUND,
-                GetAncestor, IsDialogMessageW, MSG, MWMO_ALERTABLE, MWMO_INPUTAVAILABLE,
+                GetAncestor, GetParent, IsDialogMessageW, MSG, MWMO_ALERTABLE, MWMO_INPUTAVAILABLE,
                 MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
                 SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, TranslateAcceleratorW,
-                TranslateMessage, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
-                WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE,
+                TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN,
+                WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_NOTIFY,
+                WM_SETFONT, WM_SETTINGCHANGE,
             },
         },
     },
@@ -283,18 +284,20 @@ pub(crate) unsafe extern "system" fn window_proc(
             }
         }
         WM_DPICHANGED => {
-            unsafe {
-                let new_rect = lparam as *const RECT;
-                if let Some(new_rect) = new_rect.as_ref() {
-                    SetWindowPos(
-                        handle,
-                        null_mut(),
-                        new_rect.left,
-                        new_rect.top,
-                        new_rect.right - new_rect.left,
-                        new_rect.bottom - new_rect.top,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
+            if !crate::widgets::is_popover(handle) {
+                unsafe {
+                    let new_rect = lparam as *const RECT;
+                    if let Some(new_rect) = new_rect.as_ref() {
+                        SetWindowPos(
+                            handle,
+                            null_mut(),
+                            new_rect.left,
+                            new_rect.top,
+                            new_rect.right - new_rect.left,
+                            new_rect.bottom - new_rect.top,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
                 }
             }
             if let Err(e) = unsafe { refresh_font(handle) } {
@@ -307,8 +310,31 @@ pub(crate) unsafe extern "system" fn window_proc(
                 warn!("refresh_menu_icons: handle: {handle:?}, error: {e:?}");
             }
         }
-        WM_COMMAND
-            if lparam == 0 && crate::menu::dispatch_menu_command((wparam & 0xFFFF) as u32) =>
+        WM_COMMAND => {
+            if lparam == 0 {
+                let id = (wparam & 0xFFFF) as u32;
+                if crate::menu::dispatch_menu_command(id)
+                    || crate::widgets::dispatch_dialog_command(handle, id)
+                    || crate::widgets::dispatch_popover_command(handle, id)
+                {
+                    return 0;
+                }
+            } else {
+                // `IsDialogMessageW` sends `WM_COMMAND` for focused child
+                // buttons (e.g. Enter on a non-default button) to the top-level
+                // window/dialog instead of the button's direct `View` parent.
+                // Forward it to the control's direct parent so child listeners
+                // receive the click.
+                let child_parent = unsafe { GetParent(lparam as HWND) };
+                if !child_parent.is_null() && child_parent != handle {
+                    unsafe { SendMessageW(child_parent, WM_COMMAND, wparam, lparam) };
+                    return 0;
+                }
+            }
+        }
+        WM_ACTIVATE
+            if (wparam & 0xFFFF) as u32 == WA_INACTIVE
+                && crate::widgets::dispatch_popover_deactivate(handle) =>
         {
             return 0;
         }
