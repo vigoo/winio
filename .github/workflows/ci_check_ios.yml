@@ -15,40 +15,36 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ${{ matrix.setup.os }}
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ['nightly']
-        setup:
-          - os: 'macos-15'
-            target: 'aarch64-apple-ios'
-          - os: 'macos-15'
-            target: 'aarch64-apple-ios-sim'
         include:
+          - toolchain: 'nightly'
+            targets: 'aarch64-apple-ios aarch64-apple-ios-sim'
           - toolchain: 'stable'
-            setup:
-              os: 'macos-15'
-              target: 'aarch64-apple-ios-sim'
+            targets: 'aarch64-apple-ios-sim'
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
         run: rustup toolchain install ${{ matrix.toolchain }} --component clippy
-      - name: Setup target
-        run: rustup +${{ matrix.toolchain }} target add ${{ matrix.setup.target }}
-      - name: Check on ${{ matrix.setup.os }} ${{ matrix.toolchain }} ${{ matrix.setup.target }}
+      - name: Setup targets
+        run: rustup +${{ matrix.toolchain }} target add ${{ matrix.targets }}
+      - name: Check on macos-latest ${{ matrix.toolchain }} (${{ matrix.targets }})
         shell: bash
         run: |
           set -ex
 
-          BASE_ARGS=("--target" "${{ matrix.setup.target }}")
-          ALL_ARGS=("--features" "all" "--target" "${{ matrix.setup.target }}")
+          for target in ${{ matrix.targets }}; do
+              BASE_ARGS=("--target" "$target")
+              ALL_ARGS=("--features" "all" "--target" "$target")
 
-          # Add feature "nightly" if toolchain is nightly
-          if [[ "${{ matrix.toolchain }}" == "nightly" ]]; then
-              BASE_ARGS+=("--features" "nightly")
-              ALL_ARGS+=("--features" "nightly")
-          fi
+              # Add feature "nightly" if toolchain is nightly
+              if [[ "${{ matrix.toolchain }}" == "nightly" ]]; then
+                  BASE_ARGS+=("--features" "nightly")
+                  ALL_ARGS+=("--features" "nightly")
+              fi
 
-          cargo +${{ matrix.toolchain }} clippy --all-targets --workspace "${BASE_ARGS[@]}"
-          cargo +${{ matrix.toolchain }} clippy --all-targets --workspace "${ALL_ARGS[@]}"
+              cargo +${{ matrix.toolchain }} clippy --all-targets --workspace "${BASE_ARGS[@]}"
+              cargo +${{ matrix.toolchain }} clippy --all-targets --workspace "${ALL_ARGS[@]}"
+          done

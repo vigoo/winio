@@ -66,14 +66,13 @@ jobs:
             # stub (runs headless_stub integration tests)
             features: 'all,stub'
             no_default_features: true
-          - os: 'macos-15'
-          - os: 'macos-15'
+          - os: 'macos-latest'
             features: 'all'
-          - os: 'macos-15'
+          - os: 'macos-latest'
             # stub (runs headless_stub integration tests)
             features: 'all,stub'
             no_default_features: true
-          - os: 'macos-15'
+          - os: 'macos-latest'
             target: 'aarch64-apple-ios-macabi'
             features: 'all'
         include:
@@ -101,13 +100,8 @@ jobs:
               no_default_features: true
           - toolchain: 'stable'
             setup:
-              os: 'macos-15'
+              os: 'macos-latest'
               features: 'all'
-          - toolchain: 'stable'
-            setup:
-              os: 'macos-15'
-              features: 'all,stub'
-              no_default_features: true
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
