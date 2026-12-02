@@ -8,11 +8,22 @@ name = "main"
 
 [dependencies]
 winio = { workspace = true, default-features = false }
-compio = { workspace = true, default-features = true, features = [
+# Pin the compio 0.20.0-beta.1 crate family until cyper/cyper-axum 0.10.0-beta.2
+# is published with support for compio-net 0.13.0-beta.2's `PollFd<SocketWithState>`.
+compio = { version = "=0.20.0-beta.1", default-features = true, features = [
     "time",
     "rustls",
     "ring",
 ] }
+compio-buf = { version = "=0.9.0-beta.1", default-features = false }
+compio-driver = { version = "=0.13.0-beta.1", default-features = false }
+compio-executor = { version = "=0.2.0-beta.1", default-features = false }
+compio-fs = { version = "=0.13.0-beta.1", default-features = false }
+compio-io = { version = "=0.11.0-beta.1", default-features = false }
+compio-net = { version = "=0.13.0-beta.1", default-features = false }
+compio-quic = { version = "=0.9.0-beta.1", default-features = false }
+compio-runtime = { version = "=0.13.0-beta.1", default-features = false }
+compio-tls = { version = "=0.11.0-beta.1", default-features = false }
 compio-log = { workspace = true }
 cyper = { version = "0.10.0-beta.1", default-features = false, features = [
     "rustls",
