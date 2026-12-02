@@ -137,10 +137,10 @@ pub(crate) fn draw_rect(actions: &[Box<dyn DrawAction>], context: &CGContext, fa
             InterpolationMode::HighQuality => CGInterpolationQuality::High,
         };
         CGContext::set_interpolation_quality(Some(ctx.context), quality);
-        if !action.ignores_transform() {
-            if let Some(transform) = &ctx.transform {
-                CGContext::concat_ctm(Some(ctx.context), *transform);
-            }
+        if !action.ignores_transform()
+            && let Some(transform) = &ctx.transform
+        {
+            CGContext::concat_ctm(Some(ctx.context), *transform);
         }
         action.draw(&mut ctx);
         CGContext::restore_g_state(Some(ctx.context));
@@ -1592,4 +1592,164 @@ fn common_measure_str(
     let x = pos.x - size.width * anchor.x;
     let y = pos.y - size.height * anchor.y;
     Ok((framesetter, Rect::new(Point::new(x, y), size)))
+}
+
+#[cfg(test)]
+mod tests {
+    use winio_primitive::{
+        BitmapSize, Color, DrawingImageOptions, Font, FontWeight, InterpolationMode, Point, Rect,
+        RelativePoint, Size, SolidColorBrush, Transform,
+    };
+
+    use super::*;
+
+    fn pixel_at(img: &DynamicImage, x: u32, y: u32) -> [u8; 4] {
+        img.to_rgba8().get_pixel(x, y).0
+    }
+
+    #[test]
+    fn from_rgba_bytes_respects_retain_cpu_copy_and_validates_inputs() {
+        let mut pixels = vec![0u8; 2 * 2 * 4];
+        pixels[0..4].copy_from_slice(&[200, 100, 50, 128]);
+        pixels[4..8].copy_from_slice(&[10, 20, 30, 255]);
+
+        let retained = DrawingImage::from_rgba_bytes(
+            2,
+            2,
+            &pixels,
+            DrawingImageOptions {
+                retain_cpu_copy: true,
+            },
+        )
+        .expect("retained image creation");
+        assert_eq!(retained.size().unwrap(), BitmapSize::new(2, 2));
+        let dyn_img = DynamicImage::try_from(&retained).expect("round-trip DynamicImage");
+        let p0 = pixel_at(&dyn_img, 0, 0);
+        // Allow ±1 rounding error from premultiply/unpremultiply at alpha=128.
+        assert!((p0[0] as i32 - 200).abs() <= 2);
+        assert!((p0[1] as i32 - 100).abs() <= 2);
+        assert!((p0[2] as i32 - 50).abs() <= 2);
+        assert_eq!(p0[3], 128);
+        assert_eq!(pixel_at(&dyn_img, 1, 0), [10, 20, 30, 255]);
+
+        let unretained = DrawingImage::from_rgba_bytes(
+            2,
+            2,
+            &pixels,
+            DrawingImageOptions {
+                retain_cpu_copy: false,
+            },
+        )
+        .expect("unretained image creation");
+        assert_eq!(unretained.size().unwrap(), BitmapSize::new(2, 2));
+        assert!(matches!(
+            DynamicImage::try_from(&unretained),
+            Err(Error::NotSupported)
+        ));
+
+        assert!(
+            DrawingImage::from_rgba_bytes(0, 2, &pixels, DrawingImageOptions::default()).is_err()
+        );
+        assert!(
+            DrawingImage::from_rgba_bytes(2, 2, &pixels[..8], DrawingImageOptions::default())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn drawing_context_clear_clip_transform_and_text_render_in_y_down_space() {
+        let mut target = DrawingImage::new(BitmapSize::new(32, 32)).expect("new DrawingImage");
+        {
+            let mut ctx = target.context().expect("image context");
+            // Apply a transform first, then verify clear() still fills the whole target.
+            ctx.set_transform(Transform::translation(10.0, 10.0))
+                .expect("set_transform");
+            ctx.clear(Color::new(10, 20, 30, 255)).expect("clear");
+
+            // Draw a red 4x4 square at logical (2, 4) under translation (+10, +10)
+            // => lands at pixel rect (12..16, 14..18) in top-left Y-down coordinates.
+            ctx.fill_rect(
+                SolidColorBrush::new(Color::new(255, 0, 0, 255)),
+                Rect::new(Point::new(2.0, 4.0), Size::new(4.0, 4.0)),
+            )
+            .expect("fill_rect with transform");
+
+            // Reset transform and test push_clip/pop_clip in Y-down coordinates.
+            ctx.set_transform(Transform::identity())
+                .expect("reset transform");
+            ctx.push_clip(Rect::new(Point::new(20.0, 2.0), Size::new(4.0, 4.0)))
+                .expect("push_clip");
+            ctx.fill_rect(
+                SolidColorBrush::new(Color::new(0, 255, 0, 255)),
+                Rect::new(Point::new(18.0, 0.0), Size::new(10.0, 10.0)),
+            )
+            .expect("clipped fill_rect");
+            ctx.pop_clip().expect("pop_clip");
+
+            // Test interpolation mode toggle & drawing a source image.
+            ctx.set_interpolation_mode(InterpolationMode::NearestNeighbor);
+            assert_eq!(ctx.interpolation_mode(), InterpolationMode::NearestNeighbor);
+            let src = ctx
+                .create_image_from_rgba_bytes(
+                    1,
+                    1,
+                    &[0, 0, 255, 255],
+                    DrawingImageOptions {
+                        retain_cpu_copy: false,
+                    },
+                )
+                .expect("create_image_from_rgba_bytes");
+            ctx.draw_image(
+                &src,
+                Rect::new(Point::new(2.0, 24.0), Size::new(4.0, 4.0)),
+                None,
+            )
+            .expect("draw_image");
+
+            // Test CoreText font weight + italic rendering doesn't fail.
+            let font = Font {
+                family: "Helvetica".to_string(),
+                size: 12.0,
+                bold: true,
+                italic: true,
+                weight: Some(FontWeight::Bold),
+            };
+            ctx.draw_str(
+                SolidColorBrush::new(Color::new(255, 255, 255, 255)),
+                font,
+                RelativePoint::zero(),
+                Point::new(2.0, 2.0),
+                "A",
+            )
+            .expect("draw_str");
+
+            ctx.end().expect("end");
+        }
+
+        let rendered = DynamicImage::try_from(&target).expect("read back rendered image");
+        // Untouched corner should be the clear color (Generic RGB -> Device RGB
+        // conversion).
+        let bg = pixel_at(&rendered, 0, 31);
+        assert_eq!(bg[3], 255);
+        assert!(bg[2] > bg[1] && bg[1] > bg[0] && bg[2] < 80, "bg={bg:?}");
+        // Transformed red rect at (12..16, 14..18).
+        let red = pixel_at(&rendered, 13, 15);
+        assert!(
+            red[0] > 200 && red[1] < 50 && red[2] < 50 && red[3] == 255,
+            "red={red:?}"
+        );
+        assert_eq!(pixel_at(&rendered, 11, 15), bg);
+        // Clipped green rect: inside (20..24, 2..6) is green, just outside is clear
+        // color.
+        let green = pixel_at(&rendered, 21, 3);
+        assert!(
+            green[1] > 200 && green[0] < 50 && green[2] < 50 && green[3] == 255,
+            "green={green:?}"
+        );
+        assert_eq!(pixel_at(&rendered, 19, 3), bg);
+        assert_eq!(pixel_at(&rendered, 21, 1), bg);
+        // Drawn blue image at (2..6, 24..28) (Device RGB source -> Device RGB target:
+        // exact!).
+        assert_eq!(pixel_at(&rendered, 3, 25), [0, 0, 255, 255]);
+    }
 }

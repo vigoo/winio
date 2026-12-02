@@ -67,3 +67,7 @@ compio-compat = ["compio/runtime", "compio/compat"]
 accessibility = ["dep:accesskit", "dep:accesskit_macos"]
 
 objc-static = ["winio-ui-apple-common/objc-static"]
+
+[[test]]
+name = "appkit_smoke"
+harness = false

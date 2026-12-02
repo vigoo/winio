@@ -333,7 +333,7 @@ impl MenuItemBase {
                 StandardMenuItem::Redo => Some(sel!(redo:)),
                 StandardMenuItem::Minimize => Some(sel!(performMiniaturize:)),
                 StandardMenuItem::Zoom => Some(sel!(performZoom:)),
-                StandardMenuItem::Preferences => None,
+                StandardMenuItem::Preferences | _ => None,
             };
             if let Some(selector) = selector {
                 self.inner.setTarget(None);
@@ -478,7 +478,13 @@ impl MenuBarItem {
 
     pub fn text(&self) -> Result<String>;
 
-    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
+    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()> {
+        let s = s.as_ref();
+        self.inner.set_text(s)?;
+        catch(|| {
+            self.menu.inner.setTitle(&NSString::from_str(s));
+        })
+    }
 }
 
 winio_handle::impl_as_menu_container!(MenuBarItem, menu);
@@ -543,7 +549,13 @@ impl PopupMenuItem {
 
     pub fn text(&self) -> Result<String>;
 
-    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
+    pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()> {
+        let s = s.as_ref();
+        self.inner.set_text(s)?;
+        catch(|| {
+            self.menu.inner.setTitle(&NSString::from_str(s));
+        })
+    }
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
 }

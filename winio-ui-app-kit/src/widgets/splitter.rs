@@ -2,7 +2,7 @@ use std::{cell::Cell, rc::Rc};
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DeclaredClass, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
+    DeclaredClass, MainThreadOnly, Message, available, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{NSSplitView, NSSplitViewDelegate, NSSplitViewDividerStyle, NSView};
@@ -297,9 +297,11 @@ impl Splitter {
             split_view.setDividerStyle(NSSplitViewDividerStyle::Thin);
 
             let first_view = NSView::new(mtm);
-            first_view.setClipsToBounds(true);
             let second_view = NSView::new(mtm);
-            second_view.setClipsToBounds(true);
+            if available!(macos = 14.0) {
+                first_view.setClipsToBounds(true);
+                second_view.setClipsToBounds(true);
+            }
 
             split_view.addSubview(&first_view);
             split_view.addSubview(&second_view);

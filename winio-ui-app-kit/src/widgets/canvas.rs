@@ -39,6 +39,7 @@ use crate::{
     transform_cgpoint,
 };
 
+#[allow(deprecated)]
 fn cursor_from_shape(shape: CursorShape) -> Retained<NSCursor> {
     match shape {
         CursorShape::Default => NSCursor::arrowCursor(),

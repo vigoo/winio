@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use block2::StackBlock;
-use objc2_app_kit::{NSAppearanceCustomization, NSApplication, NSColor, NSColorSpace};
+use objc2_app_kit::{NSApplication, NSColor, NSColorSpace};
 use objc2_core_foundation::CGFloat;
 use objc2_foundation::MainThreadMarker;
 use winio_primitive::{Color, SystemColors};

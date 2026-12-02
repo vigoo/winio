@@ -15,7 +15,8 @@ use winio_handle::{AsContainer, BorrowedContainer};
 use winio_primitive::{Measurement, Point, Rect, Size, compute_scroll_to_rect};
 
 use crate::{
-    GlobalRuntime, Result, catch, from_cgsize, transform_cgrect, transform_rect, widgets::Widget,
+    GlobalRuntime, Result, catch, from_cgsize, to_cgsize, transform_cgrect, transform_rect,
+    widgets::Widget,
 };
 
 struct ProgrammaticGuard<'a>(&'a Cell<bool>);
@@ -90,6 +91,7 @@ impl ScrollView {
 
     pub fn measure(&mut self) -> Result<Measurement> {
         let v = self.size()?;
+        let prev_scroll = self.scroll_pos().unwrap_or_default();
         self.observer.ivars().programmatic.set(true);
         let _guard = ProgrammaticGuard(&self.observer.ivars().programmatic);
         catch(|| {
@@ -124,12 +126,30 @@ impl ScrollView {
             let mut rect = rect.to_rect();
             rect.size.height = rect.size.height.max(v.height);
             rect.size.width = rect.size.width.max(v.width);
-            let frame = transform_rect(v, rect);
+            let frame = objc2_foundation::NSRect::new(NSPoint::ZERO, to_cgsize(rect.size));
             self.inner_view.setFrame(frame);
             let inner_size = from_cgsize(frame.size);
             for (c, rect) in subviews.into_iter().zip(frames) {
                 c.setFrame(transform_rect(inner_size, rect));
             }
+            let visible = self.view.documentVisibleRect();
+            let max_x = (inner_size.width - visible.size.width).max(0.0);
+            let max_y = (inner_size.height - visible.size.height).max(0.0);
+            let x = if prev_scroll.x.is_finite() {
+                prev_scroll.x
+            } else {
+                0.0
+            }
+            .clamp(0.0, max_x);
+            let y = if prev_scroll.y.is_finite() {
+                prev_scroll.y
+            } else {
+                0.0
+            }
+            .clamp(0.0, max_y);
+            let clip = self.view.contentView();
+            clip.scrollToPoint(NSPoint::new(x, max_y - y));
+            self.view.reflectScrolledClipView(&clip);
             Ok(Measurement::default())
         })
         .flatten()

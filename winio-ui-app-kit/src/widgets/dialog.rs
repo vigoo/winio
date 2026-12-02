@@ -59,6 +59,7 @@ define_class! {
                     | NSEventModifierFlags::Control
                     | NSEventModifierFlags::Option,
             );
+            let mut handled = false;
             if !has_shortcut_mod
                 && let Some(chars) = event.charactersIgnoringModifiers()
             {
@@ -86,11 +87,15 @@ define_class! {
                         });
                     if default_enabled && !in_multiline && !in_other_button {
                         self.ivars().on_accept.clone().signal::<GlobalRuntime>(());
-                        return true;
+                        handled = true;
                     }
                 }
             }
-            unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            if handled {
+                true
+            } else {
+                unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            }
         }
     }
 }
@@ -206,7 +211,7 @@ impl Dialog {
         sheet: bool,
     ) -> Result<Self> {
         let mtm = MainThreadMarker::new().ok_or(Error::NotMainThread)?;
-        let owner_weak = owner.map(|w| Weak::new(w.as_app_kit()));
+        let owner_weak = owner.map(|w| Weak::new(&**w.as_app_kit()));
         let on_cancel = Rc::new(Callback::new());
         let on_accept = Rc::new(Callback::new());
         let default_button = Rc::new(RefCell::new(None));
@@ -264,7 +269,14 @@ impl Dialog {
     }
 
     fn screen(&self) -> Result<Retained<NSScreen>> {
-        catch(|| self.wnd.screen())?.ok_or(Error::NullPointer)
+        let mtm = self.wnd.mtm();
+        catch(|| {
+            self.wnd
+                .screen()
+                .or_else(|| NSScreen::mainScreen(mtm))
+                .or_else(|| NSScreen::screens(mtm).firstObject())
+        })?
+        .ok_or(Error::NullPointer)
     }
 
     fn dismiss_presentation(&self) {

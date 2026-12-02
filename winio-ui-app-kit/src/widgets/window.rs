@@ -86,7 +86,14 @@ impl Window {
     }
 
     fn screen(&self) -> Result<Retained<NSScreen>> {
-        catch(|| self.wnd.screen())?.ok_or(Error::NullPointer)
+        let mtm = self.wnd.mtm();
+        catch(|| {
+            self.wnd
+                .screen()
+                .or_else(|| NSScreen::mainScreen(mtm))
+                .or_else(|| NSScreen::screens(mtm).firstObject())
+        })?
+        .ok_or(Error::NullPointer)
     }
 
     pub fn is_visible(&self) -> Result<bool> {
