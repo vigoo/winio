@@ -278,6 +278,11 @@ impl Window {
         Ok(())
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        let hwnd = self.app_window.Id()?.Value as usize as windows_sys::Win32::Foundation::HWND;
+        unsafe { winio_ui_windows_common::grab_hwnd_png(hwnd, path) }
+    }
+
     pub fn set_icon_by_id(&mut self, id: u16) -> Result<()> {
         let icon = unsafe {
             LoadImageW(

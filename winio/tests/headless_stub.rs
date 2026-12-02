@@ -1611,3 +1611,118 @@ fn reset_isolation_toolbar_and_separated_radio_groups() {
         Ok(())
     });
 }
+
+#[test]
+fn rich_list_box_and_capture_api() {
+    run_headless(|| async {
+        let mut win = Child::<Window>::init(()).await?;
+        win.set_size(Size::new(640.0, 480.0))?;
+        win.set_visible(true)?;
+
+        // Capture APIs return Ok(false) on headless stub without erroring.
+        let tmp = std::env::temp_dir().join("winio-stub-grab-test.png");
+        assert!(!win.grab_png(&tmp)?);
+        let mut dlg = Child::<Dialog>::init(DialogInit {
+            owner: MaybeBorrowedWindow(Some(win.as_window())),
+            modal: true,
+            resizable: false,
+            sheet: false,
+        })
+        .await?;
+        assert!(!dlg.grab_png(&tmp)?);
+        assert!(!App::grab_active_dialog_png(&tmp)?);
+
+        // Rich ListBoxItem contract checks.
+        let mut lb = Child::<ListBox>::init(&win).await?;
+        let lb_id = test_driver::widget_id(&*lb);
+
+        let header = ListBoxItem::section_header("Drives");
+        assert!(!header.is_selectable());
+        assert_eq!(header.default_row_height(0), 24.0);
+        assert_eq!(header.default_row_height(2), 32.0);
+
+        let mut bad_header = ListBoxItem::section_header("Forced").with_selectable(true);
+        assert!(!bad_header.is_selectable());
+        bad_header = bad_header.with_meter(f64::NAN, Color::new(255, 0, 0, 255));
+        assert_eq!(
+            bad_header.clamped_meter(),
+            Some((0.0, Color::new(255, 0, 0, 255)))
+        );
+        let bad_h = ListBoxItem::new("BadH").with_height(f64::NAN);
+        assert_eq!(bad_h.effective_height(), None);
+
+        let disk = ListBoxItem::new("System SSD")
+            .with_subtitle("120 GB / 512 GB")
+            .with_badge("HD", Some(Color::new(0x35, 0x84, 0xE4, 0xFF)))
+            .with_text_color(Color::new(0x10, 0x20, 0x30, 0xFF))
+            .with_meter(0.25, Color::new(0x2E, 0xCC, 0x71, 0xFF))
+            .with_height(56.0);
+        assert!(disk.is_selectable());
+        assert_eq!(disk.effective_height(), Some(56.0));
+
+        lb.push_rich(&header)?;
+        lb.push_rich(&disk)?;
+        lb.push("Plain Row")?;
+
+        assert_eq!(lb.len()?, 3);
+        // Primary text contract: get(i) returns item.text (not subtitle).
+        assert_eq!(lb.get(0)?, "Drives");
+        assert_eq!(lb.get(1)?, "System SSD");
+        assert_eq!(lb.get(2)?, "Plain Row");
+        assert_eq!(test_driver::list_box_rich_item(lb_id, 0), Some(header));
+        assert_eq!(
+            test_driver::list_box_rich_item(lb_id, 1),
+            Some(disk.clone())
+        );
+        assert_eq!(test_driver::list_box_rich_item(lb_id, 2), None);
+
+        // Non-selectable header cannot be selected programmatically or via test_driver.
+        lb.set_selected(0, true)?;
+        assert!(!lb.is_selected(0)?);
+        assert!(!test_driver::select_list_item(lb_id, 0, true));
+        assert!(!lb.is_selected(0)?);
+
+        // Selectable rich item CAN be selected.
+        assert!(test_driver::select_list_item(lb_id, 1, true));
+        assert!(lb.is_selected(1)?);
+
+        // Replacing a selected item with a non-selectable rich item clears selection.
+        let non_sel = ListBoxItem::new("Disabled Row").with_selectable(false);
+        lb.set_rich(1, &non_sel)?;
+        assert!(!lb.is_selected(1)?);
+        assert_eq!(lb.get(1)?, "Disabled Row");
+
+        // Replacing a rich item with a plain item clears rich metadata & restores
+        // selectability.
+        lb.set(1, "Now Plain")?;
+        assert_eq!(test_driver::list_box_rich_item(lb_id, 1), None);
+        lb.set_selected(1, true)?;
+        assert!(lb.is_selected(1)?);
+
+        // set_rich_items replaces all items cleanly.
+        lb.set_rich_items([ListBoxItem::section_header("Sec"), disk])?;
+        assert_eq!(lb.len()?, 2);
+        assert_eq!(lb.get(0)?, "Sec");
+        assert_eq!(lb.get(1)?, "System SSD");
+
+        // ButtonStyle tracking on Button and ToggleButton.
+        let mut btn = Child::<Button>::init(&win).await?;
+        let btn_id = test_driver::widget_id(&*btn);
+        assert_eq!(
+            test_driver::button_style(btn_id),
+            Some(ButtonStyle::Standard)
+        );
+        btn.set_style(ButtonStyle::Tool)?;
+        assert_eq!(test_driver::button_style(btn_id), Some(ButtonStyle::Tool));
+
+        let mut tbtn = Child::<ToggleButton>::init(&win).await?;
+        let tbtn_id = test_driver::widget_id(&*tbtn);
+        tbtn.set_style(ButtonStyle::SegmentLeft)?;
+        assert_eq!(
+            test_driver::button_style(tbtn_id),
+            Some(ButtonStyle::SegmentLeft)
+        );
+
+        Ok(())
+    });
+}

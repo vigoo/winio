@@ -1,12 +1,12 @@
 use std::{cell::RefCell, collections::HashMap, ptr::NonNull, rc::Rc};
 
-use block2::StackBlock;
+use block2::{RcBlock, StackBlock};
 use inherit_methods_macro::inherit_methods;
-use objc2::{MainThreadOnly, rc::Retained};
+use objc2::{AnyThread, MainThreadOnly, rc::Retained};
 use objc2_foundation::{MainThreadMarker, NSArray, NSSize, NSString};
 use objc2_ui_kit::{
-    NSLayoutConstraint, UIColor, UITraitCollection, UIUserInterfaceStyle, UIView, UIViewController,
-    UIWindow,
+    NSLayoutConstraint, UIColor, UIGraphicsImageRenderer, UIGraphicsImageRendererContext,
+    UITraitCollection, UIUserInterfaceStyle, UIView, UIViewController, UIWindow,
 };
 use winio_callback::Callback;
 use winio_handle::{
@@ -217,6 +217,33 @@ impl Window {
                 scene.setTitle(Some(&NSString::from_str(s.as_ref())));
             }
         })
+    }
+
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        let bytes = catch(|| -> Option<Vec<u8>> {
+            if self.wnd.isHidden() {
+                return None;
+            }
+            let bounds = self.wnd.bounds();
+            if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
+                return None;
+            }
+            let renderer = UIGraphicsImageRenderer::initWithSize(
+                UIGraphicsImageRenderer::alloc(),
+                bounds.size,
+            );
+            let wnd = self.wnd.clone();
+            let block = RcBlock::new(move |_ctx: NonNull<UIGraphicsImageRendererContext>| {
+                wnd.drawViewHierarchyInRect_afterScreenUpdates(bounds, true);
+            });
+            let data = unsafe { renderer.PNGDataWithActions(RcBlock::as_ptr(&block)) };
+            Some(data.to_vec())
+        })?;
+        let Some(bytes) = bytes else {
+            return Ok(false);
+        };
+        std::fs::write(path, bytes)?;
+        Ok(true)
     }
 
     pub async fn wait_size(&self) {

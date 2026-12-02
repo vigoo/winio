@@ -117,6 +117,31 @@ where
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        let density = crate::platform::dpi::display_density()?;
+        let dp = |v: f32| (v * density).round() as i32;
+        vm_exec(|env| {
+            let view = self.inner.as_view();
+            match style {
+                winio_primitive::ButtonStyle::Standard => {
+                    view.set_padding(env, dp(12.0), dp(6.0), dp(12.0), dp(6.0))?;
+                }
+                winio_primitive::ButtonStyle::Tool => {
+                    view.set_background_color(env, 0x0000_0000)?;
+                    view.set_padding(env, dp(6.0), dp(4.0), dp(6.0), dp(4.0))?;
+                }
+                winio_primitive::ButtonStyle::Compact
+                | winio_primitive::ButtonStyle::SegmentLeft
+                | winio_primitive::ButtonStyle::SegmentMiddle
+                | winio_primitive::ButtonStyle::SegmentRight => {
+                    view.set_background_color(env, 0x2480_8080_u32 as i32)?;
+                    view.set_padding(env, dp(8.0), dp(4.0), dp(8.0), dp(4.0))?;
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub async fn wait_click(&self) {
         self.on_click.wait().await;
     }

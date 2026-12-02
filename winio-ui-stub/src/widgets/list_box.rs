@@ -1,6 +1,6 @@
 use inherit_methods_macro::inherit_methods;
 use winio_handle::AsContainer;
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{ListBoxItem, Measurement, Point, Size};
 
 use crate::{
     Error, Result, Widget,
@@ -92,6 +92,14 @@ impl ListBox {
         if i >= lb.selected.len() {
             return Err(Error::InvalidHandle);
         }
+        if v && lb
+            .rich
+            .get(i)
+            .and_then(|r| r.as_ref())
+            .is_some_and(|r| !r.is_selectable())
+        {
+            return Ok(());
+        }
         if v && !lb.multiple {
             lb.selected.fill(false);
         }
@@ -117,6 +125,7 @@ impl ListBox {
             unreachable!();
         };
         lb.items.clear();
+        lb.rich.clear();
         lb.selected.clear();
         Ok(())
     }
@@ -136,6 +145,9 @@ impl ListBox {
         };
         let slot = lb.items.get_mut(i).ok_or(Error::InvalidHandle)?;
         *slot = s.as_ref().to_string();
+        if let Some(r) = lb.rich.get_mut(i) {
+            *r = None;
+        }
         Ok(())
     }
 
@@ -146,7 +158,38 @@ impl ListBox {
         };
         let idx = i.min(lb.items.len());
         lb.items.insert(idx, s.as_ref().to_string());
+        lb.rich.insert(idx, None);
         lb.selected.insert(idx, false);
+        Ok(())
+    }
+
+    pub fn insert_rich(&mut self, i: usize, item: &ListBoxItem) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        let idx = i.min(lb.items.len());
+        lb.items.insert(idx, item.text.clone());
+        lb.rich.insert(idx, Some(item.clone()));
+        lb.selected.insert(idx, false);
+        Ok(())
+    }
+
+    pub fn set_rich(&mut self, i: usize, item: &ListBoxItem) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::ListBox(lb) = &mut rec.extra else {
+            unreachable!();
+        };
+        let slot = lb.items.get_mut(i).ok_or(Error::InvalidHandle)?;
+        *slot = item.text.clone();
+        if let Some(r) = lb.rich.get_mut(i) {
+            *r = Some(item.clone());
+        }
+        if !item.is_selectable()
+            && let Some(sel) = lb.selected.get_mut(i)
+        {
+            *sel = false;
+        }
         Ok(())
     }
 
@@ -159,6 +202,7 @@ impl ListBox {
             return Err(Error::InvalidHandle);
         }
         lb.items.remove(i);
+        lb.rich.remove(i);
         lb.selected.remove(i);
         Ok(())
     }

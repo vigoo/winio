@@ -1,10 +1,8 @@
-use std::pin::Pin;
-
 use cxx::{ExternType, type_id};
 use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
 use winio_handle::AsContainer;
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{ListBoxItem, Measurement, Point, Size};
 
 use crate::{
     Error, GlobalRuntime, Result,
@@ -81,13 +79,10 @@ impl ListBox {
     }
 
     pub fn set_selected(&mut self, i: usize, v: bool) -> Result<()> {
-        unsafe {
-            if let Some(item) = self.widget.as_ref().item(i as _)?.as_mut() {
-                Pin::new_unchecked(item).setSelected(v)?;
-                Ok(())
-            } else {
-                Err(Error::Index(i))
-            }
+        if ffi::list_widget_set_selected(self.widget.pin_mut(), i as _, v)? {
+            Ok(())
+        } else {
+            Err(Error::Index(i))
         }
     }
 
@@ -129,14 +124,78 @@ impl ListBox {
     }
 
     pub fn set(&mut self, i: usize, s: impl AsRef<str>) -> Result<()> {
-        unsafe {
-            if let Some(item) = self.widget.as_ref().item(i as _)?.as_mut() {
-                Pin::new_unchecked(item).setText(&s.as_ref().try_into()?)?;
-                Ok(())
-            } else {
-                Err(Error::Index(i))
-            }
+        if i >= self.len()? {
+            return Err(Error::Index(i));
         }
+        let text = s.as_ref().try_into()?;
+        ffi::list_widget_set_plain_item(self.widget.pin_mut(), i as _, &text)?;
+        Ok(())
+    }
+
+    pub fn insert_rich(&mut self, i: usize, item: &ListBoxItem) -> Result<()> {
+        let idx = i.min(self.len()?);
+        self.apply_rich_item(idx, true, item)
+    }
+
+    pub fn set_rich(&mut self, i: usize, item: &ListBoxItem) -> Result<()> {
+        if i >= self.len()? {
+            return Err(Error::Index(i));
+        }
+        self.apply_rich_item(i, false, item)
+    }
+
+    fn apply_rich_item(&mut self, i: usize, insert_new: bool, item: &ListBoxItem) -> Result<()> {
+        let text = item.text.as_str().try_into()?;
+        let (has_subtitle, subtitle) = match &item.subtitle {
+            Some(s) => (true, s.as_str().try_into()?),
+            None => (false, "".try_into()?),
+        };
+        let (has_badge, badge) = match &item.badge {
+            Some(b) => (true, b.as_str().try_into()?),
+            None => (false, "".try_into()?),
+        };
+        let (has_bc, bc) = match item.badge_color {
+            Some(c) => (true, c),
+            None => (false, winio_primitive::Color::new(0, 0, 0, 0)),
+        };
+        let (has_tc, tc) = match item.text_color {
+            Some(c) => (true, c),
+            None => (false, winio_primitive::Color::new(0, 0, 0, 0)),
+        };
+        let (has_meter, meter_frac, mc) = match item.clamped_meter() {
+            Some((f, c)) => (true, f, c),
+            None => (false, 0.0, winio_primitive::Color::new(0, 0, 0, 0)),
+        };
+        ffi::list_widget_set_rich_item(
+            self.widget.pin_mut(),
+            i as i32,
+            insert_new,
+            &text,
+            has_subtitle,
+            &subtitle,
+            has_badge,
+            &badge,
+            has_bc,
+            bc.r,
+            bc.g,
+            bc.b,
+            bc.a,
+            has_tc,
+            tc.r,
+            tc.g,
+            tc.b,
+            tc.a,
+            has_meter,
+            meter_frac,
+            mc.r,
+            mc.g,
+            mc.b,
+            mc.a,
+            item.is_section_header,
+            item.is_selectable(),
+            item.effective_height().unwrap_or(0.0),
+        )?;
+        Ok(())
     }
 
     pub fn len(&self) -> Result<usize> {
@@ -200,9 +259,7 @@ mod ffi {
             mode: QAbstractItemViewSelectionMode,
         ) -> Result<()>;
         fn isSelected(self: &QListWidgetItem) -> Result<bool>;
-        fn setSelected(self: Pin<&mut QListWidgetItem>, b: bool) -> Result<()>;
         fn text(self: &QListWidgetItem) -> Result<QString>;
-        fn setText(self: Pin<&mut QListWidgetItem>, s: &QString) -> Result<()>;
 
         fn insertItem(self: Pin<&mut QListWidget>, i: i32, s: &QString) -> Result<()>;
         unsafe fn removeItemWidget(
@@ -211,5 +268,47 @@ mod ffi {
         ) -> Result<()>;
         fn clear(self: Pin<&mut QListWidget>) -> Result<()>;
         fn count(self: &QListWidget) -> Result<i32>;
+
+        fn list_widget_set_plain_item(
+            w: Pin<&mut QListWidget>,
+            i: i32,
+            text: &QString,
+        ) -> Result<()>;
+        fn list_widget_set_selected(
+            w: Pin<&mut QListWidget>,
+            i: i32,
+            selected: bool,
+        ) -> Result<bool>;
+
+        #[allow(clippy::too_many_arguments)]
+        fn list_widget_set_rich_item(
+            w: Pin<&mut QListWidget>,
+            i: i32,
+            insert_new: bool,
+            text: &QString,
+            has_subtitle: bool,
+            subtitle: &QString,
+            has_badge: bool,
+            badge: &QString,
+            has_badge_color: bool,
+            badge_r: u8,
+            badge_g: u8,
+            badge_b: u8,
+            badge_a: u8,
+            has_text_color: bool,
+            text_r: u8,
+            text_g: u8,
+            text_b: u8,
+            text_a: u8,
+            has_meter: bool,
+            meter_fraction: f64,
+            meter_r: u8,
+            meter_g: u8,
+            meter_b: u8,
+            meter_a: u8,
+            is_section_header: bool,
+            selectable: bool,
+            custom_height: f64,
+        ) -> Result<()>;
     }
 }

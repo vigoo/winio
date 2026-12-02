@@ -279,6 +279,10 @@ impl Dialog {
         Ok(())
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        crate::widgets::grab_gtk_window_png(&self.window, path)
+    }
+
     pub fn set_default_button(&mut self, button: Option<BorrowedWidget<'_>>) -> Result<()> {
         if let Some(prev) = self.default_button.upgrade() {
             prev.remove_css_class("suggested-action");

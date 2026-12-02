@@ -61,6 +61,10 @@ pub use runtime::*;
 mod widgets;
 pub use widgets::*;
 
+pub fn app_grab_active_dialog_png(_path: &std::path::Path) -> Result<bool> {
+    Ok(false)
+}
+
 mod dialogs;
 pub use dialogs::*;
 

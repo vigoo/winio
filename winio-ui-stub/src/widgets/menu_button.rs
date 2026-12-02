@@ -25,6 +25,7 @@ impl MenuButton {
             WidgetExtra::Button {
                 checked: false,
                 has_icon: false,
+                style: winio_primitive::ButtonStyle::Standard,
                 on_click: StubSignal::new(),
             },
         );

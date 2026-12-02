@@ -376,6 +376,10 @@ impl Dialog {
         catch(|| self.wnd.setTitle(&NSString::from_str(s.as_ref())))
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        crate::widgets::grab_nswindow_png(&self.wnd, path)
+    }
+
     pub fn set_default_button(&mut self, button: Option<BorrowedWidget<'_>>) -> Result<()> {
         if let Some(prev) = self
             .default_button
@@ -476,5 +480,28 @@ impl AsWindow for Dialog {
 impl AsContainer for Dialog {
     fn as_container(&self) -> BorrowedContainer<'_> {
         BorrowedContainer::app_kit(&self.content_view)
+    }
+}
+
+pub fn app_grab_active_dialog_png(path: &std::path::Path) -> Result<bool> {
+    let mtm = MainThreadMarker::new().ok_or(Error::NotMainThread)?;
+    let target = catch(|| {
+        let app = NSApplication::sharedApplication(mtm);
+        if let Some(modal) = app.modalWindow()
+            && modal.isVisible()
+        {
+            return Some(modal);
+        }
+        let ordered = app.orderedWindows();
+        for wnd in ordered.iter() {
+            if wnd.isVisible() && wnd.downcast_ref::<DialogWindow>().is_some() {
+                return Some(wnd);
+            }
+        }
+        None
+    })?;
+    match target {
+        Some(wnd) => crate::widgets::grab_nswindow_png(&wnd, path),
+        None => Ok(false),
     }
 }

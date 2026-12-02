@@ -16,11 +16,13 @@ use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow},
     UI::{
-        Input::KeyboardAndMouse::{EnableWindow, GetFocus, IsWindowEnabled, SetActiveWindow},
+        Input::KeyboardAndMouse::{
+            EnableWindow, GetActiveWindow, GetFocus, IsWindowEnabled, SetActiveWindow,
+        },
         WindowsAndMessaging::{
             BM_SETSTYLE, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, ES_MULTILINE, GWL_STYLE, GetClassNameW,
-            GetClientRect, GetWindowRect, IDCANCEL, IDOK, IsWindow, SW_HIDE, SW_SHOW,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+            GetClientRect, GetWindowRect, IDCANCEL, IDOK, IsWindow, IsWindowVisible, SW_HIDE,
+            SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
             SetForegroundWindow, SetWindowPos, ShowWindow, WM_CLOSE, WM_DPICHANGED, WM_MOVE,
             WM_SETTINGCHANGE, WM_SIZE, WM_THEMECHANGED, WM_WINDOWPOSCHANGED, WS_CAPTION,
             WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_EX_DLGMODALFRAME, WS_POPUP, WS_SYSMENU,
@@ -268,6 +270,10 @@ impl Dialog {
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        unsafe { winio_ui_windows_common::grab_hwnd_png(self.as_window().as_win32(), path) }
+    }
+
     pub fn set_default_button(&mut self, button: Option<BorrowedWidget<'_>>) -> Result<()> {
         if let Some(old) = self.default_button.take()
             && unsafe { IsWindow(old) } != 0
@@ -442,5 +448,24 @@ impl AsWindow for Dialog {
 impl AsContainer for Dialog {
     fn as_container(&self) -> BorrowedContainer<'_> {
         self.view.as_container()
+    }
+}
+
+pub fn app_grab_active_dialog_png(path: &std::path::Path) -> Result<bool> {
+    let active = unsafe { GetActiveWindow() };
+    let target = DIALOG_CALLBACKS.with_borrow(|map| {
+        if !active.is_null()
+            && map.contains_key(&active)
+            && unsafe { IsWindow(active) != 0 && IsWindowVisible(active) != 0 }
+        {
+            return Some(active);
+        }
+        map.keys()
+            .copied()
+            .find(|&hwnd| unsafe { IsWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 })
+    });
+    match target {
+        Some(hwnd) => unsafe { winio_ui_windows_common::grab_hwnd_png(hwnd, path) },
+        None => Ok(false),
     }
 }

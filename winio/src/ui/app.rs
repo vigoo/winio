@@ -209,6 +209,25 @@ impl App {
     pub fn block_on_with_runtime<F: Future>(&self, runtime: Runtime, future: F) -> F::Output {
         self.block_on_with_runtime_impl(runtime, future)
     }
+
+    /// Render the currently active/visible modal dialog directly to a PNG file.
+    ///
+    /// Returns `Ok(true)` if an active visible dialog was found and captured to
+    /// `path`, or `Ok(false)` if no dialog is visible or capture is
+    /// unavailable.
+    ///
+    /// ## Platform specific
+    ///
+    /// * Qt: Captures `QApplication::activeModalWidget()` or the topmost
+    ///   visible `QDialog`.
+    /// * GTK: Captures the topmost visible modal or transient `GtkWindow`.
+    /// * Win32 / WinUI: Captures the topmost visible dialog `HWND`.
+    /// * AppKit: Captures `NSApplication.modalWindow` or the topmost visible
+    ///   `Dialog` window.
+    /// * UIKit / Android / Stub: Returns `Ok(false)`.
+    pub fn grab_active_dialog_png(path: impl AsRef<std::path::Path>) -> sys::Result<bool> {
+        crate::sys::app_grab_active_dialog_png(path.as_ref())
+    }
 }
 
 #[cfg(target_os = "android")]

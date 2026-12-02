@@ -96,8 +96,23 @@ impl ScrollView {
         let prev = self.shared.programmatic.replace(true);
         let res = (|| {
             let rect = self.view.widget.as_ref().childrenRect()?;
-            self.view
-                .set_size(Size::new((rect.x2 + 1) as f64, (rect.y2 + 1) as f64))?;
+            let mut vp_w = 0;
+            let mut vp_h = 0;
+            let _ = ffi::scroll_area_viewport_size(self.widget.as_ref(), &mut vp_w, &mut vp_h);
+            let outer = self.widget.size().unwrap_or_default();
+            let min_w = if vp_w > 0 {
+                f64::from(vp_w)
+            } else {
+                (outer.width - 2.0).max(1.0)
+            };
+            let min_h = if vp_h > 0 {
+                f64::from(vp_h)
+            } else {
+                (outer.height - 2.0).max(1.0)
+            };
+            let content_w = ((rect.x2 + 1).max(0) as f64).max(min_w);
+            let content_h = ((rect.y2 + 1).max(0) as f64).max(min_h);
+            self.view.set_size(Size::new(content_w, content_h))?;
             Ok(Measurement::default())
         })();
         self.shared.programmatic.set(prev);

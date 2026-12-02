@@ -519,6 +519,10 @@ impl Window {
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        unsafe { winio_ui_windows_common::grab_hwnd_png(self.as_window().as_win32(), path) }
+    }
+
     pub fn style(&self) -> Result<u32>;
 
     pub fn set_style(&mut self, v: u32) -> Result<()>;

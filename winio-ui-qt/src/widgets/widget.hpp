@@ -42,3 +42,5 @@ QWidgetPointer widget_weak(QWidget *w);
 void widget_set_cursor(QWidget &w, std::int32_t shape);
 void widget_set_mouse_capture(QWidget &w, bool capture);
 void widget_set_focus(QWidget &w);
+bool widget_grab_png(QWidget &w, rust::Str path);
+bool app_grab_active_dialog_png(rust::Str path);

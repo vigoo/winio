@@ -131,6 +131,21 @@ impl Dialog {
     ///   their parent; this method is a no-op.
     /// * UIKit / Android: Not supported; returns `Error::NotSupported`.
     pub fn center_on_owner(&mut self) -> Result<()>;
+
+    /// Render the dialog's contents directly to a PNG file.
+    ///
+    /// Returns `Ok(true)` if the capture succeeded and was written to `path`,
+    /// or `Ok(false)` when the dialog is not capturable (e.g. hidden,
+    /// zero-sized, or running on the headless stub backend).
+    ///
+    /// ## Platform specific
+    ///
+    /// * Qt / GTK / Win32 / WinUI / AppKit: Captures the dialog window to PNG.
+    /// * UIKit / Android: Not supported; returns `Error::NotSupported`.
+    /// * Stub: Returns `Ok(false)`.
+    pub fn grab_png(&mut self, path: impl AsRef<std::path::Path>) -> Result<bool> {
+        self.widget.grab_png(path.as_ref())
+    }
 }
 
 #[inherit_methods(from = "self.widget")]

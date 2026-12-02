@@ -137,6 +137,10 @@ impl Window {
         Ok(())
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        crate::widgets::widget_grab_png(self.pin_mut_qwidget(), path)
+    }
+
     fn retain_rc<T>(ptr: *const u8) -> Option<Rc<T>> {
         if ptr.is_null() {
             return None;

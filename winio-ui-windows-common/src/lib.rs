@@ -49,6 +49,9 @@ pub use keyboard::*;
 mod com;
 pub use com::*;
 
+mod capture;
+pub use capture::*;
+
 pub(crate) async fn spawn_blocking<F, R>(f: F) -> R
 where
     F: FnOnce() -> R + Send + 'static,

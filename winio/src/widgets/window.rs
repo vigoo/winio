@@ -91,6 +91,29 @@ impl Window {
     /// * macOS: Supported on macOS 10.10 and later.
     #[cfg(target_os = "macos")]
     pub fn set_vibrancy(&mut self, v: Option<Vibrancy>) -> Result<()>;
+
+    /// Render the window's contents directly to a PNG file.
+    ///
+    /// Returns `Ok(true)` if the capture succeeded and was written to `path`,
+    /// or `Ok(false)` when the window is not capturable (e.g. hidden,
+    /// zero-sized, or running on the headless stub backend).
+    ///
+    /// ## Platform specific
+    ///
+    /// * Qt: Renders the `QWidget` via `QWidget::grab()`.
+    /// * GTK: Snapshots the `GtkWindow` via `GtkWidgetPaintable` and its active
+    ///   GSK renderer.
+    /// * Win32 / WinUI: Captures the native `HWND` via `PrintWindow`
+    ///   (`PW_RENDERFULLCONTENT`) and encodes PNG.
+    /// * AppKit: Captures the window's content view via
+    ///   `bitmapImageRepForCachingDisplayInRect`.
+    /// * UIKit: Renders the `UIWindow` hierarchy into a PNG image.
+    /// * Android: Draws the root view into an `ARGB_8888` `Bitmap` and
+    ///   compresses as PNG.
+    /// * Stub: Returns `Ok(false)`.
+    pub fn grab_png(&mut self, path: impl AsRef<std::path::Path>) -> Result<bool> {
+        self.widget.grab_png(path.as_ref())
+    }
 }
 
 #[inherit_methods(from = "self.widget")]

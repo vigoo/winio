@@ -33,3 +33,17 @@ jni::bind_java_type! {
 }
 
 impl_listener!(JRunnable);
+
+jni::bind_java_type! {
+    pub JIntegerBox => java.lang.Integer,
+    methods {
+        static fn value_of(value: jint) -> JIntegerBox,
+    }
+}
+
+jni::bind_java_type! {
+    pub JLongBox => java.lang.Long,
+    methods {
+        static fn value_of(value: jlong) -> JLongBox,
+    }
+}

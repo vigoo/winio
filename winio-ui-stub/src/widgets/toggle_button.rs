@@ -23,6 +23,7 @@ impl ToggleButton {
             WidgetExtra::Button {
                 checked: false,
                 has_icon: false,
+                style: winio_primitive::ButtonStyle::Standard,
                 on_click: StubSignal::new(),
             },
         );
@@ -61,6 +62,15 @@ impl ToggleButton {
             unreachable!();
         };
         *has_icon = icon.is_some();
+        Ok(())
+    }
+
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        let mut rec = self.handle.record.borrow_mut();
+        let WidgetExtra::Button { style: s, .. } = &mut rec.extra else {
+            unreachable!();
+        };
+        *s = style;
         Ok(())
     }
 

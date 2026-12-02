@@ -698,6 +698,7 @@ pub(crate) struct ComboBoxState {
 #[derive(Default)]
 pub(crate) struct ListBoxState {
     pub items: Vec<String>,
+    pub rich: Vec<Option<winio_primitive::ListBoxItem>>,
     pub selected: Vec<bool>,
     pub multiple: bool,
     pub on_select: StubSignal<()>,
@@ -810,6 +811,7 @@ pub(crate) enum WidgetExtra {
     Button {
         checked: bool,
         has_icon: bool,
+        style: winio_primitive::ButtonStyle,
         on_click: StubSignal<()>,
     },
     Label(LabelState),

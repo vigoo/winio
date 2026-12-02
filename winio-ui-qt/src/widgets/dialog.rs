@@ -169,6 +169,13 @@ impl Dialog {
         Ok(self.as_ref_qwidget().windowTitle()?.try_into()?)
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        if self.weak_ref.isNull() {
+            return Ok(false);
+        }
+        crate::widgets::widget_grab_png(self.pin_mut_qwidget(), path)
+    }
+
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()> {
         self.pin_mut_qwidget()
             .setWindowTitle(&s.as_ref().try_into()?)?;

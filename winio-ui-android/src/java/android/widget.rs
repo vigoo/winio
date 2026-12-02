@@ -265,6 +265,7 @@ jni::bind_java_type! {
     },
     methods {
         fn set_orientation(orient: jint),
+        fn set_gravity(gravity: jint),
     },
     is_instance_of = {
         view = View,
@@ -276,6 +277,7 @@ jni::bind_java_type! {
     pub LinearLayoutLayoutParams => "android.widget.LinearLayout$LayoutParams",
     type_map {
         ViewGroupLayoutParams => "android.view.ViewGroup$LayoutParams",
+        ViewGroupMarginLayoutParams => "android.view.ViewGroup$MarginLayoutParams",
     },
     constructors {
         fn new(width: jint, height: jint),
@@ -283,12 +285,15 @@ jni::bind_java_type! {
     },
     is_instance_of = {
         base = ViewGroupLayoutParams,
+        margin = ViewGroupMarginLayoutParams,
     }
 }
 
 jni::bind_java_type! {
     pub ListAdapter => android.widget.ListAdapter,
 }
+
+impl_listener!(ListAdapter);
 
 jni::bind_java_type! {
     pub ArrayAdapter => android.widget.ArrayAdapter,
@@ -363,5 +368,6 @@ pub mod abs_list_view {
 }
 
 pub mod linear_layout {
+    pub const HORIZONTAL: i32 = 0;
     pub const VERTICAL: i32 = 1;
 }

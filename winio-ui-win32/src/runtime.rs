@@ -43,8 +43,8 @@ use windows_sys::{
                 MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
                 SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, TranslateAcceleratorW,
                 TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN,
-                WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_NOTIFY,
-                WM_SETFONT, WM_SETTINGCHANGE,
+                WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM,
+                WM_MEASUREITEM, WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE,
             },
         },
     },
@@ -289,6 +289,21 @@ pub(crate) unsafe extern "system" fn window_proc(
                 return res;
             }
         }
+        WM_MEASUREITEM => {
+            if unsafe { crate::widgets::list_box_measure_item(handle, lparam) } {
+                return 1;
+            }
+        }
+        WM_DRAWITEM => {
+            if unsafe { crate::widgets::list_box_draw_item(lparam) } {
+                return 1;
+            }
+        }
+        WM_NOTIFY => {
+            if let Some(res) = unsafe { crate::widgets::button_custom_draw(lparam) } {
+                return res;
+            }
+        }
         WM_DPICHANGED => {
             if !crate::widgets::is_popover(handle) {
                 unsafe {
@@ -371,6 +386,7 @@ pub(crate) unsafe fn refresh_font(handle: HWND) -> Result<()> {
                 _ => lparam as _,
             };
             SendMessageW(hwnd, WM_SETFONT, hfont as _, 1);
+            crate::widgets::refresh_list_box_heights(hwnd);
             EnumChildWindows(hwnd, Some(enum_callback), lparam);
             1
         }

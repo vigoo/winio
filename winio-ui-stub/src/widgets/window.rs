@@ -53,6 +53,10 @@ impl Window {
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn grab_png(&mut self, _path: &std::path::Path) -> Result<bool> {
+        Ok(false)
+    }
+
     #[cfg(windows)]
     pub fn set_icon_by_id(&mut self, _id: u16) -> Result<()> {
         Ok(())

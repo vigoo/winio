@@ -6,7 +6,7 @@ use gtk4::{
 };
 use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
-use winio_handle::AsContainer;
+use winio_handle::{AsContainer, AsWidget};
 use winio_primitive::{Measurement, Point, Size};
 
 use crate::{GlobalRuntime, Image, Result, widgets::Widget};
@@ -96,6 +96,12 @@ impl Button {
                 self.image.set_visible(false);
             }
         }
+        self.handle.reset_measurement();
+        Ok(())
+    }
+
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        apply_button_style(self.handle.as_widget().to_gtk(), style);
         self.handle.reset_measurement();
         Ok(())
     }
@@ -204,6 +210,12 @@ impl ToggleButton {
         Ok(())
     }
 
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        apply_button_style(self.handle.as_widget().to_gtk(), style);
+        self.handle.reset_measurement();
+        Ok(())
+    }
+
     pub fn is_checked(&self) -> Result<bool> {
         Ok(self.widget.is_active())
     }
@@ -221,3 +233,68 @@ impl ToggleButton {
 }
 
 winio_handle::impl_as_widget!(ToggleButton, handle);
+
+fn ensure_button_style_css() {
+    thread_local! {
+        static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    }
+    INSTALLED.with(|installed| {
+        if installed.get() {
+            return;
+        }
+        installed.set(true);
+        if let Some(display) = gtk4::gdk::Display::default() {
+            let provider = gtk4::CssProvider::new();
+            provider.load_from_string(
+                "button.winio-btn-compact, togglebutton.winio-btn-compact {
+                    min-height: 24px;
+                    padding: 2px 8px;
+                    border-radius: 4px;
+                }
+                button.winio-seg-left, togglebutton.winio-seg-left {
+                    min-height: 24px;
+                    padding: 2px 9px;
+                    border-radius: 4px 0 0 4px;
+                    border-right-width: 0;
+                }
+                button.winio-seg-mid, togglebutton.winio-seg-mid {
+                    min-height: 24px;
+                    padding: 2px 9px;
+                    border-radius: 0;
+                    border-right-width: 0;
+                }
+                button.winio-seg-right, togglebutton.winio-seg-right {
+                    min-height: 24px;
+                    padding: 2px 9px;
+                    border-radius: 0 4px 4px 0;
+                }",
+            );
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &provider,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    });
+}
+
+fn apply_button_style(widget: &impl WidgetExt, style: winio_primitive::ButtonStyle) {
+    ensure_button_style_css();
+    for cls in [
+        "flat",
+        "winio-btn-compact",
+        "winio-seg-left",
+        "winio-seg-mid",
+        "winio-seg-right",
+    ] {
+        widget.remove_css_class(cls);
+    }
+    match style {
+        winio_primitive::ButtonStyle::Standard => {}
+        winio_primitive::ButtonStyle::Tool => widget.add_css_class("flat"),
+        winio_primitive::ButtonStyle::Compact => widget.add_css_class("winio-btn-compact"),
+        winio_primitive::ButtonStyle::SegmentLeft => widget.add_css_class("winio-seg-left"),
+        winio_primitive::ButtonStyle::SegmentMiddle => widget.add_css_class("winio-seg-mid"),
+        winio_primitive::ButtonStyle::SegmentRight => widget.add_css_class("winio-seg-right"),
+    }
+}

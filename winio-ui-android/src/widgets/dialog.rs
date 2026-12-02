@@ -56,6 +56,10 @@ impl Dialog {
         Err(Error::NotSupported)
     }
 
+    pub fn grab_png(&mut self, _path: &std::path::Path) -> Result<bool> {
+        Err(Error::NotSupported)
+    }
+
     pub fn set_default_button(&mut self, _button: Option<BorrowedWidget<'_>>) -> Result<()> {
         Err(Error::NotSupported)
     }
@@ -103,4 +107,8 @@ impl AsContainer for Dialog {
     fn as_container(&self) -> BorrowedContainer<'_> {
         unreachable!("Dialog cannot be constructed on Android")
     }
+}
+
+pub fn app_grab_active_dialog_png(_path: &std::path::Path) -> Result<bool> {
+    Ok(false)
 }

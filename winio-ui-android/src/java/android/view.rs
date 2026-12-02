@@ -1,6 +1,6 @@
 use super::{
     content::{ClipData, ClipDescription, Context, res::Resources},
-    graphics::{Insets, Rect, drawable::Drawable},
+    graphics::{Canvas, Insets, Rect, drawable::Drawable},
 };
 use crate::impl_listener;
 
@@ -54,6 +54,7 @@ jni::bind_java_type! {
     pub View => "android.view.View",
     type_map {
         Context => android.content.Context,
+        Canvas => android.graphics.Canvas,
         Resources => android.content.res.Resources,
         ViewParent => android.view.ViewParent,
         ViewGroupLayoutParams => "android.view.ViewGroup$LayoutParams",
@@ -82,6 +83,12 @@ jni::bind_java_type! {
         fn get_measured_height() -> jint,
         fn get_minimum_width() -> jint,
         fn get_minimum_height() -> jint,
+        fn set_minimum_width(min_width: jint),
+        fn set_minimum_height(min_height: jint),
+        fn set_padding(left: jint, top: jint, right: jint, bottom: jint),
+        fn set_background_color(color: jint),
+        fn set_alpha(alpha: jfloat),
+        fn draw(canvas: &Canvas),
         fn get_visibility() -> jint,
         fn set_visibility(visibility: jint),
         fn set_id(id: jint),

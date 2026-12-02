@@ -176,6 +176,16 @@ pub fn widget_rect(id: StubId) -> Option<Rect> {
     Some(Rect::new(rec.loc, rec.size))
 }
 
+/// Query the [`winio_primitive::ButtonStyle`] of a `Button` or `ToggleButton`.
+pub fn button_style(id: StubId) -> Option<winio_primitive::ButtonStyle> {
+    let rc = registry::with_registry(|r| r.get_widget(id.0))?;
+    let rec = rc.borrow();
+    match &rec.extra {
+        WidgetExtra::Button { style, .. } => Some(*style),
+        _ => None,
+    }
+}
+
 /// Query whether a `ToggleButton`, `CheckBox`, or `RadioButton` is checked.
 pub fn widget_checked(id: StubId) -> Option<bool> {
     let rc = registry::with_registry(|r| r.get_widget(id.0))?;
@@ -418,6 +428,17 @@ pub fn set_combo_text(id: StubId, text: impl AsRef<str>) -> bool {
     true
 }
 
+/// Query the rich [`winio_primitive::ListBoxItem`] descriptor at `index` in a
+/// `ListBox`, if row `index` was inserted or replaced as a rich item.
+pub fn list_box_rich_item(id: StubId, index: usize) -> Option<winio_primitive::ListBoxItem> {
+    let rc = registry::with_registry(|r| r.get_widget(id.0))?;
+    let rec = rc.borrow();
+    match &rec.extra {
+        WidgetExtra::ListBox(lb) => lb.rich.get(index).and_then(|r| r.clone()),
+        _ => None,
+    }
+}
+
 /// Simulate selecting or deselecting item `index` in a `ListBox`.
 pub fn select_list_item(id: StubId, index: usize, selected: bool) -> bool {
     let Some(rc) = registry::with_registry(|r| r.get_widget(id.0)) else {
@@ -431,6 +452,15 @@ pub fn select_list_item(id: StubId, index: usize, selected: bool) -> bool {
         match &mut rec.extra {
             WidgetExtra::ListBox(lb) => {
                 if index >= lb.selected.len() {
+                    return false;
+                }
+                if selected
+                    && lb
+                        .rich
+                        .get(index)
+                        .and_then(|r| r.as_ref())
+                        .is_some_and(|r| !r.is_selectable())
+                {
                     return false;
                 }
                 if selected && !lb.multiple {

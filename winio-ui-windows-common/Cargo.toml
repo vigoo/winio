@@ -24,7 +24,7 @@ cfg-if = { workspace = true }
 futures-util = { workspace = true }
 bytemuck = { workspace = true }
 rclip-cf-html = { version = "0.1.0", features = ["std"] }
-image = { workspace = true }
+image = { workspace = true, features = ["png"] }
 once_cell = { workspace = true }
 oneshot = { workspace = true, default-features = false, features = ["async"] }
 slab = { workspace = true }
@@ -49,6 +49,7 @@ windows-sys = { workspace = true, features = [
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
     "Win32_System_LibraryLoader",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
