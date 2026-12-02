@@ -213,6 +213,15 @@ impl TreeView {
         if !tv.nodes.contains_key(&id) {
             return Err(Error::InvalidHandle);
         }
+        let mut cur = tv.nodes.get(&id).and_then(|n| n.parent);
+        while let Some(pid) = cur {
+            if let Some(parent) = tv.nodes.get_mut(&pid) {
+                parent.expanded = true;
+                cur = parent.parent;
+            } else {
+                break;
+            }
+        }
         tv.last_scrolled_to = Some(id);
         Ok(())
     }

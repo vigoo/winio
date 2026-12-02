@@ -160,18 +160,25 @@ void WinioCanvas::wheelEvent(QWheelEvent *event) {
 }
 
 void WinioCanvas::keyPressEvent(QKeyEvent *event) {
+    QPointer<WinioCanvas> guard(this);
     if (m_key_down_callback) {
-        auto &[callback, data] = *m_key_down_callback;
+        auto [callback, data] = *m_key_down_callback;
         callback(data, event->key(), pack_qt_modifiers(event->modifiers()),
                  event->isAutoRepeat());
     }
+    if (!guard) {
+        return;
+    }
     if (m_key_char_callback) {
-        auto &[callback, data] = *m_key_char_callback;
+        auto [callback, data] = *m_key_char_callback;
         callback(data, event->text());
     }
 }
 
 void WinioCanvas::keyReleaseEvent(QKeyEvent *event) {
+    if (event->isAutoRepeat()) {
+        return;
+    }
     if (m_key_up_callback) {
         auto &[callback, data] = *m_key_up_callback;
         callback(data, event->key(), pack_qt_modifiers(event->modifiers()));

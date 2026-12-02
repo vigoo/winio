@@ -41,7 +41,10 @@ std::size_t image_bytes_per_line(const QImage &image) {
 }
 
 rust::Slice<const uint8_t> image_bytes(const QImage &image) {
-    return rust::Slice<const uint8_t>(
-        reinterpret_cast<const uint8_t *>(image.constBits()),
-        static_cast<size_t>(image.sizeInBytes()));
+    const auto *bits = reinterpret_cast<const uint8_t *>(image.constBits());
+    const auto len = static_cast<size_t>(image.sizeInBytes());
+    if (!bits || len == 0) {
+        return rust::Slice<const uint8_t>();
+    }
+    return rust::Slice<const uint8_t>(bits, len);
 }

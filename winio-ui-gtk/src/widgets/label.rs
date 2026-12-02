@@ -45,7 +45,10 @@ impl Label {
                 u16::from(color.b) * 257,
             ));
             if color.a < 255 {
-                attr_list.insert(AttrInt::new_foreground_alpha(u16::from(color.a) * 257));
+                // Pango treats alpha == 0 as unset (fully opaque); clamp to 1..=65535.
+                attr_list.insert(AttrInt::new_foreground_alpha(
+                    (u16::from(color.a) * 257).max(1),
+                ));
             }
         }
         self.widget.set_attributes(Some(&attr_list));

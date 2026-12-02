@@ -1,8 +1,8 @@
-use std::{borrow::Cow, cell::RefCell, mem::MaybeUninit, pin::Pin};
+use std::{borrow::Cow, cell::RefCell, mem::MaybeUninit, pin::Pin, rc::Rc};
 #[cfg(feature = "accessibility")]
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    rc::{Rc, Weak},
+    rc::Weak,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -203,18 +203,18 @@ struct FocusHook {
 
 #[derive(Debug)]
 pub struct Canvas {
-    on_move: Box<Callback<MouseMoveEvent>>,
-    on_enter: Box<Callback<()>>,
-    on_leave: Box<Callback<()>>,
-    on_press: Box<Callback<MouseEvent>>,
-    on_release: Box<Callback<MouseEvent>>,
-    on_wheel: Box<Callback<MouseWheelEvent>>,
-    on_key_down: Box<Callback<KeyEvent>>,
-    on_key_up: Box<Callback<KeyEvent>>,
-    on_key_char: Box<KeyCharCallback>,
-    on_focus_in: Box<FocusHook>,
-    on_focus_out: Box<FocusHook>,
-    on_context_menu: Box<Callback<Point>>,
+    on_move: Rc<Callback<MouseMoveEvent>>,
+    on_enter: Rc<Callback<()>>,
+    on_leave: Rc<Callback<()>>,
+    on_press: Rc<Callback<MouseEvent>>,
+    on_release: Rc<Callback<MouseEvent>>,
+    on_wheel: Rc<Callback<MouseWheelEvent>>,
+    on_key_down: Rc<Callback<KeyEvent>>,
+    on_key_up: Rc<Callback<KeyEvent>>,
+    on_key_char: Rc<KeyCharCallback>,
+    on_focus_in: Rc<FocusHook>,
+    on_focus_out: Rc<FocusHook>,
+    on_context_menu: Rc<Callback<Point>>,
     #[cfg(feature = "accessibility")]
     on_a11y_action: Rc<Callback<accesskit::ActionRequest>>,
     #[cfg(feature = "accessibility")]
@@ -242,90 +242,90 @@ impl Canvas {
     pub fn new(parent: impl AsContainer) -> Result<Self> {
         let mut widget = unsafe { ffi::new_canvas(parent.as_container().as_qt()) }?;
         widget.pin_mut().setVisible(true)?;
-        let on_move = Box::new(Callback::new());
-        let on_enter = Box::new(Callback::new());
-        let on_leave = Box::new(Callback::new());
-        let on_press = Box::new(Callback::new());
-        let on_release = Box::new(Callback::new());
-        let on_wheel = Box::new(Callback::new());
-        let on_key_down = Box::new(Callback::new());
-        let on_key_up = Box::new(Callback::new());
-        let on_key_char = Box::<KeyCharCallback>::default();
+        let on_move = Rc::new(Callback::new());
+        let on_enter = Rc::new(Callback::new());
+        let on_leave = Rc::new(Callback::new());
+        let on_press = Rc::new(Callback::new());
+        let on_release = Rc::new(Callback::new());
+        let on_wheel = Rc::new(Callback::new());
+        let on_key_down = Rc::new(Callback::new());
+        let on_key_up = Rc::new(Callback::new());
+        let on_key_char = Rc::new(KeyCharCallback::default());
         #[cfg(feature = "accessibility")]
         let a11y = Rc::new(RefCell::new(None));
         #[cfg(feature = "accessibility")]
         let on_a11y_action = Rc::new(Callback::new());
-        let on_focus_in = Box::new(FocusHook {
+        let on_focus_in = Rc::new(FocusHook {
             callback: Callback::new(),
             #[cfg(feature = "accessibility")]
             a11y: a11y.clone(),
         });
-        let on_focus_out = Box::new(FocusHook {
+        let on_focus_out = Rc::new(FocusHook {
             callback: Callback::new(),
             #[cfg(feature = "accessibility")]
             a11y: a11y.clone(),
         });
-        let on_context_menu = Box::new(Callback::new());
+        let on_context_menu = Rc::new(Callback::new());
         unsafe {
             ffi::canvas_register_move_event(
                 widget.pin_mut(),
                 Self::on_move,
-                on_move.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_move).cast(),
             )?;
             ffi::canvas_register_enter_event(
                 widget.pin_mut(),
                 Self::on_enter,
-                on_enter.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_enter).cast(),
             )?;
             ffi::canvas_register_leave_event(
                 widget.pin_mut(),
                 Self::on_leave,
-                on_leave.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_leave).cast(),
             )?;
             ffi::canvas_register_press_event(
                 widget.pin_mut(),
                 Self::on_press,
-                on_press.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_press).cast(),
             )?;
             ffi::canvas_register_release_event(
                 widget.pin_mut(),
                 Self::on_release,
-                on_release.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_release).cast(),
             )?;
             ffi::canvas_register_wheel_event(
                 widget.pin_mut(),
                 Self::on_wheel,
-                on_wheel.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_wheel).cast(),
             )?;
             ffi::canvas_register_key_down_event(
                 widget.pin_mut(),
                 Self::on_key_down,
-                on_key_down.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_key_down).cast(),
             )?;
             ffi::canvas_register_key_up_event(
                 widget.pin_mut(),
                 Self::on_key_up,
-                on_key_up.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_key_up).cast(),
             )?;
             ffi::canvas_register_key_char_event(
                 widget.pin_mut(),
                 Self::on_key_char,
-                on_key_char.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_key_char).cast(),
             )?;
             ffi::canvas_register_focus_in_event(
                 widget.pin_mut(),
                 Self::on_focus_in,
-                on_focus_in.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_focus_in).cast(),
             )?;
             ffi::canvas_register_focus_out_event(
                 widget.pin_mut(),
                 Self::on_focus_out,
-                on_focus_out.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_focus_out).cast(),
             )?;
             ffi::canvas_register_context_menu_event(
                 widget.pin_mut(),
                 Self::on_context_menu,
-                on_context_menu.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_context_menu).cast(),
             )?;
         }
         Ok(Self {
@@ -393,9 +393,19 @@ impl Canvas {
 
     pub fn is_focused(&self) -> Result<bool>;
 
+    fn retain_rc<T>(ptr: *const u8) -> Option<Rc<T>> {
+        if ptr.is_null() {
+            return None;
+        }
+        let ptr = ptr as *const T;
+        unsafe {
+            Rc::increment_strong_count(ptr);
+            Some(Rc::from_raw(ptr))
+        }
+    }
+
     fn on_move(c: *const u8, x: f64, y: f64, mods: u8) {
-        let c = c as *const Callback<MouseMoveEvent>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<MouseMoveEvent>>(c) {
             c.signal::<GlobalRuntime>(MouseMoveEvent::new(
                 Point::new(x, y),
                 Modifiers::from_bits_truncate(mods),
@@ -404,22 +414,19 @@ impl Canvas {
     }
 
     fn on_enter(c: *const u8) {
-        let c = c as *const Callback<()>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<()>>(c) {
             c.signal::<GlobalRuntime>(());
         }
     }
 
     fn on_leave(c: *const u8) {
-        let c = c as *const Callback<()>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<()>>(c) {
             c.signal::<GlobalRuntime>(());
         }
     }
 
     fn on_press(c: *const u8, m: QtMouseButton, x: f64, y: f64, mods: u8, click_count: u8) {
-        let c = c as *const Callback<MouseEvent>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<MouseEvent>>(c) {
             c.signal::<GlobalRuntime>(MouseEvent::new(
                 Point::new(x, y),
                 m.into(),
@@ -430,8 +437,7 @@ impl Canvas {
     }
 
     fn on_release(c: *const u8, m: QtMouseButton, x: f64, y: f64, mods: u8, click_count: u8) {
-        let c = c as *const Callback<MouseEvent>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<MouseEvent>>(c) {
             c.signal::<GlobalRuntime>(MouseEvent::new(
                 Point::new(x, y),
                 m.into(),
@@ -442,8 +448,7 @@ impl Canvas {
     }
 
     fn on_wheel(c: *const u8, dx: f64, dy: f64, is_pixels: bool, x: f64, y: f64, mods: u8) {
-        let c = c as *const Callback<MouseWheelEvent>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<MouseWheelEvent>>(c) {
             let mode = if is_pixels {
                 WheelDeltaMode::Pixels
             } else {
@@ -459,8 +464,7 @@ impl Canvas {
     }
 
     fn on_key_down(c: *const u8, key: i32, mods: u8, is_repeat: bool) {
-        let c = c as *const Callback<KeyEvent>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<KeyEvent>>(c) {
             c.signal::<GlobalRuntime>(KeyEvent::new(
                 key_code(key),
                 Modifiers::from_bits_truncate(mods),
@@ -470,8 +474,7 @@ impl Canvas {
     }
 
     fn on_key_up(c: *const u8, key: i32, mods: u8) {
-        let c = c as *const Callback<KeyEvent>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<KeyEvent>>(c) {
             c.signal::<GlobalRuntime>(KeyEvent::new(
                 key_code(key),
                 Modifiers::from_bits_truncate(mods),
@@ -481,15 +484,13 @@ impl Canvas {
     }
 
     fn on_key_char(c: *const u8, text: &QString) {
-        let c = c as *const KeyCharCallback;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<KeyCharCallback>(c) {
             c.signal(text)
         }
     }
 
     fn on_focus_in(c: *const u8) {
-        let c = c as *const FocusHook;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<FocusHook>(c) {
             #[cfg(feature = "accessibility")]
             if let Some(a11y) = c.a11y.borrow_mut().as_mut() {
                 a11y.adapter.update_window_focus_state(true);
@@ -499,8 +500,7 @@ impl Canvas {
     }
 
     fn on_focus_out(c: *const u8) {
-        let c = c as *const FocusHook;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<FocusHook>(c) {
             #[cfg(feature = "accessibility")]
             if let Some(a11y) = c.a11y.borrow_mut().as_mut() {
                 a11y.adapter.update_window_focus_state(false);
@@ -510,8 +510,7 @@ impl Canvas {
     }
 
     fn on_context_menu(c: *const u8, x: f64, y: f64) {
-        let c = c as *const Callback<Point>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<Point>>(c) {
             c.signal::<GlobalRuntime>(Point::new(x, y));
         }
     }

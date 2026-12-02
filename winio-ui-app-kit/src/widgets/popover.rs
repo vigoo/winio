@@ -109,8 +109,17 @@ impl Popover {
         let view = anchor.as_widget().as_app_kit();
         self.content_size.set(content_size);
         catch(|| {
+            let old_h = self.content_view.frame().size.height;
             let cg_size = to_cgsize(content_size);
             self.content_view.setFrameSize(cg_size);
+            let ydiff = cg_size.height - old_h;
+            if ydiff != 0.0 {
+                for subview in self.content_view.subviews().iter() {
+                    let mut frame = subview.frame();
+                    frame.origin.y += ydiff;
+                    subview.setFrame(frame);
+                }
+            }
             self.popover.setContentSize(cg_size);
 
             let flipped = view.isFlipped();

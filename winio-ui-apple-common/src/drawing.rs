@@ -1033,8 +1033,10 @@ enum Target<'a> {
     Canvas(&'a mut dyn ContextOwner),
     Image {
         image: &'a mut DrawingImage,
-        data: Vec<u8>,
+        // Drop `context` before `data` so `CGContext` never holds a dangling
+        // pointer into freed bitmap memory on error or unwind.
         context: CFRetained<CGContext>,
+        data: Vec<u8>,
     },
 }
 
@@ -1133,14 +1135,20 @@ impl<'a> DrawingContext<'a> {
 
     pub fn set_transform(&mut self, transform: Transform) -> Result<()> {
         self.transform = transform;
+        // All recorded geometry and clip rects are pre-flipped from winio's
+        // top-left Y-down logical space into CoreGraphics bottom-left Y-up
+        // space via F(x, y) = (x, H - y). Conjugate `transform` by F so
+        // T_cg = F * T * F transforms Y-up coordinates identically to T in
+        // Y-down space.
+        let h = self.size.height;
         self.actions
             .push(Box::new(DrawActionTransform::new(CGAffineTransform {
                 a: transform.m11,
-                b: transform.m12,
-                c: transform.m21,
+                b: -transform.m12,
+                c: -transform.m21,
                 d: transform.m22,
-                tx: transform.m31,
-                ty: transform.m32,
+                tx: transform.m31 + transform.m21 * h,
+                ty: h * (1.0 - transform.m22) - transform.m32,
             })));
         Ok(())
     }

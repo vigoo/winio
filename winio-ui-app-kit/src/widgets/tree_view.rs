@@ -7,7 +7,7 @@ use std::{
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, ProtocolObject},
     sel,
@@ -475,24 +475,38 @@ impl TreeView {
     }
 
     pub fn select(&mut self, id: Option<TreeNodeId>) -> Result<()> {
-        let token = match id {
+        let target = match id {
             None => None,
-            Some(target) => Some(
-                self.shared
-                    .model
-                    .borrow()
+            Some(target) => {
+                let model = self.shared.model.borrow();
+                let token = model
                     .nodes
                     .get(&target)
                     .map(|n| n.token.clone())
-                    .ok_or(Error::NotSupported)?,
-            ),
+                    .ok_or(Error::NotSupported)?;
+                let mut ancestors = Vec::new();
+                let mut cur = model.nodes.get(&target).and_then(|n| n.parent);
+                while let Some(pid) = cur {
+                    if let Some(pnode) = model.nodes.get(&pid) {
+                        ancestors.push(pnode.token.clone());
+                        cur = pnode.parent;
+                    } else {
+                        break;
+                    }
+                }
+                ancestors.reverse();
+                Some((ancestors, token))
+            }
         };
         self.shared.programmatic.set(true);
-        let res = match token {
+        let res = match target {
             None => catch(|| unsafe {
                 self.outline.deselectAll(None);
             }),
-            Some(token) => catch(|| unsafe {
+            Some((ancestors, token)) => catch(|| unsafe {
+                for anc in &ancestors {
+                    self.outline.expandItem(Some(anc.as_ref()));
+                }
                 let row = self.outline.rowForItem(Some(token.as_ref()));
                 if row >= 0 {
                     self.outline.selectRowIndexes_byExtendingSelection(
@@ -686,27 +700,27 @@ define_class! {
             } else {
                 Point::new(outline_pt.x, outline_pt.y)
             };
-            self.ivars()
-                .shared
-                .on_context_menu
-                .signal::<GlobalRuntime>((hit, pos));
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            shared.on_context_menu.signal::<GlobalRuntime>((hit, pos));
             None
         }
 
         #[unsafe(method(keyDown:))]
         unsafe fn keyDown(&self, event: &NSEvent) {
-            if !self.ivars().shared.alive.get() {
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if !shared.alive.get() {
                 let _: () = unsafe { msg_send![super(self), keyDown: event] };
                 return;
             }
             let code = key_code(event);
             let mods = modifiers_from_ns(event.modifierFlags());
             let is_repeat = event.isARepeat();
-            self.ivars()
-                .shared
+            shared
                 .on_key_down
                 .signal::<GlobalRuntime>(KeyEvent::new(code, mods, is_repeat));
-            if !self.ivars().shared.alive.get() {
+            if !shared.alive.get() {
                 return;
             }
             if code == KeyCode::Enter && !is_repeat {
@@ -715,11 +729,8 @@ define_class! {
                     && let Some(item) = self.itemAtRow(row)
                     && let Some(id) = node_id_from_item(&item)
                 {
-                    self.ivars()
-                        .shared
-                        .on_activate
-                        .signal::<GlobalRuntime>(id);
-                    if !self.ivars().shared.alive.get() {
+                    shared.on_activate.signal::<GlobalRuntime>(id);
+                    if !shared.alive.get() {
                         return;
                     }
                 }
@@ -756,15 +767,17 @@ define_class! {
     impl TreeViewDelegate {
         #[unsafe(method(onDoubleAction))]
         unsafe fn onDoubleAction(&self) {
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if !shared.alive.get() {
+                return;
+            }
             let row = self.ivars().outline.clickedRow();
             if row >= 0
                 && let Some(item) = self.ivars().outline.itemAtRow(row)
                 && let Some(id) = node_id_from_item(&item)
             {
-                self.ivars()
-                    .shared
-                    .on_activate
-                    .signal::<GlobalRuntime>(id);
+                shared.on_activate.signal::<GlobalRuntime>(id);
             }
         }
     }
@@ -915,8 +928,10 @@ define_class! {
                 .model
                 .borrow()
                 .proposal_for_drop(source, parent, index);
-            if (self.ivars().shared.can_drop.borrow())(proposal) {
-                self.ivars().shared.on_drop.signal::<GlobalRuntime>(proposal);
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if (shared.can_drop.borrow())(proposal) {
+                shared.on_drop.signal::<GlobalRuntime>(proposal);
                 true
             } else {
                 false
@@ -980,7 +995,9 @@ define_class! {
 
         #[unsafe(method(outlineViewSelectionDidChange:))]
         fn outlineViewSelectionDidChange(&self, _notification: &NSNotification) {
-            if self.ivars().shared.programmatic.get() {
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if !shared.alive.get() || shared.programmatic.get() {
                 return;
             }
             let row = self.ivars().outline.selectedRow();
@@ -992,32 +1009,36 @@ define_class! {
             } else {
                 None
             };
-            self.ivars().shared.on_select.signal::<GlobalRuntime>(sel);
+            shared.on_select.signal::<GlobalRuntime>(sel);
         }
 
         #[unsafe(method(outlineViewItemDidExpand:))]
         fn outlineViewItemDidExpand(&self, notification: &NSNotification) {
-            if self.ivars().shared.programmatic.get() {
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if !shared.alive.get() || shared.programmatic.get() {
                 return;
             }
             if let Some(info) = notification.userInfo()
                 && let Some(item) = info.objectForKey(ns_string!("NSObject"))
                 && let Some(id) = node_id_from_item(&item)
             {
-                self.ivars().shared.on_expand.signal::<GlobalRuntime>(id);
+                shared.on_expand.signal::<GlobalRuntime>(id);
             }
         }
 
         #[unsafe(method(outlineViewItemDidCollapse:))]
         fn outlineViewItemDidCollapse(&self, notification: &NSNotification) {
-            if self.ivars().shared.programmatic.get() {
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if !shared.alive.get() || shared.programmatic.get() {
                 return;
             }
             if let Some(info) = notification.userInfo()
                 && let Some(item) = info.objectForKey(ns_string!("NSObject"))
                 && let Some(id) = node_id_from_item(&item)
             {
-                self.ivars().shared.on_collapse.signal::<GlobalRuntime>(id);
+                shared.on_collapse.signal::<GlobalRuntime>(id);
             }
         }
     }

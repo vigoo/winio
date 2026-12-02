@@ -87,6 +87,7 @@ impl PopupMenu {
 
 impl Drop for PopupMenu {
     fn drop(&mut self) {
+        self._closed_token.take();
         let _ = self.flyout.Hide();
     }
 }

@@ -464,12 +464,16 @@ impl<'a> DrawingContext<'a> {
     pub fn set_transform(&mut self, transform: Transform) -> Result<()> {
         vm_exec(|env| {
             let matrix = AMatrix::new(env)?;
+            // Android's `android.graphics.Matrix` is row-major:
+            // [MSCALE_X, MSKEW_X, MTRANS_X, MSKEW_Y, MSCALE_Y, MTRANS_Y, MPERSP_0,
+            // MPERSP_1, MPERSP_2] where x' = MSCALE_X*x + MSKEW_X*y + MTRANS_X
+            // and y' = MSKEW_Y*x + MSCALE_Y*y + MTRANS_Y.
             let values = [
                 transform.m11 as f32,
-                transform.m12 as f32,
                 transform.m21 as f32,
-                transform.m22 as f32,
                 transform.m31 as f32,
+                transform.m12 as f32,
+                transform.m22 as f32,
                 transform.m32 as f32,
                 0.0,
                 0.0,
@@ -492,10 +496,10 @@ impl<'a> DrawingContext<'a> {
             arr.get_region(env, 0, &mut values)?;
             Ok(Transform::new(
                 values[0] as f64,
-                values[1] as f64,
-                values[2] as f64,
                 values[3] as f64,
+                values[1] as f64,
                 values[4] as f64,
+                values[2] as f64,
                 values[5] as f64,
             ))
         })

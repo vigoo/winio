@@ -271,11 +271,8 @@ impl Dialog {
         if self.sheet_presented.replace(false) {
             if let Some(owner) = self.owner.as_ref().and_then(Weak::load) {
                 let _ = catch(|| owner.endSheet(&self.wnd));
-            } else {
-                let _ = catch(|| {
-                    let app = NSApplication::sharedApplication(self.wnd.mtm());
-                    app.endSheet(&self.wnd);
-                });
+            } else if let Some(parent) = self.wnd.sheetParent() {
+                let _ = catch(|| parent.endSheet(&self.wnd));
             }
         }
         if let Some(session) = self.modal_session.take() {

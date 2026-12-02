@@ -403,7 +403,8 @@ impl CanvasImpl {
 
     pub fn set_mouse_capture(&mut self, capture: bool) -> Result<()> {
         if capture {
-            if let Some(ptr) = self.active_pointer.borrow().as_ref() {
+            let ptr = self.active_pointer.borrow().clone();
+            if let Some(ptr) = ptr.as_ref() {
                 let _ = self.panel.CapturePointer(ptr)?;
             }
         } else {

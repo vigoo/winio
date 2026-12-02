@@ -50,27 +50,7 @@ struct ClipboardInner {
 
 impl Clipboard {
     pub fn new() -> Result<Self> {
-        ensure_class()?;
-        let class = class_name();
-        let hwnd = unsafe {
-            CreateWindowExW(
-                0,
-                class.as_ptr(),
-                null(),
-                0,
-                0,
-                0,
-                0,
-                0,
-                HWND_MESSAGE,
-                null_mut(),
-                GetModuleHandleW(null()),
-                null(),
-            )
-        };
-        if hwnd.is_null() {
-            return Err(Error::from_thread());
-        }
+        let hwnd = create_message_window()?;
         let inner = Box::new(ClipboardInner {
             on_changed: Callback::new(),
             writing: Cell::new(false),
@@ -162,7 +142,13 @@ impl Clipboard {
         let bytes =
             unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) };
         let hglobal = HGlobal::from_bytes(bytes)?;
-        let owner = unsafe { GetActiveWindow() };
+        let active = unsafe { GetActiveWindow() };
+        let _temp_owner = if active.is_null() {
+            Some(TempHwnd(create_message_window()?))
+        } else {
+            None
+        };
+        let owner = _temp_owner.as_ref().map_or(active, |w| w.0);
         let _guard = ClipboardGuard::open(owner)?;
         if unsafe { EmptyClipboard() } == 0 {
             return Err(Error::from_thread());
@@ -242,6 +228,40 @@ impl ClipboardGuard {
 impl Drop for ClipboardGuard {
     fn drop(&mut self) {
         unsafe { CloseClipboard() };
+    }
+}
+
+struct TempHwnd(HWND);
+
+impl Drop for TempHwnd {
+    fn drop(&mut self) {
+        unsafe { DestroyWindow(self.0) };
+    }
+}
+
+fn create_message_window() -> Result<HWND> {
+    ensure_class()?;
+    let class = class_name();
+    let hwnd = unsafe {
+        CreateWindowExW(
+            0,
+            class.as_ptr(),
+            null(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            null_mut(),
+            GetModuleHandleW(null()),
+            null(),
+        )
+    };
+    if hwnd.is_null() {
+        Err(Error::from_thread())
+    } else {
+        Ok(hwnd)
     }
 }
 

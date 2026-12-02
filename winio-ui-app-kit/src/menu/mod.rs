@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, available, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, available, define_class, msg_send,
     rc::{Allocated, Retained, Weak},
     runtime::ProtocolObject,
     sel,
@@ -180,6 +180,7 @@ define_class! {
     unsafe impl NSMenuDelegate for PopupMenuDelegate {
         #[unsafe(method(menuDidClose:))]
         fn menuDidClose(&self, _menu: &NSMenu) {
+            let _keep_alive = self.retain();
             self.ivars().dismiss.signal::<GlobalRuntime>(());
         }
     }

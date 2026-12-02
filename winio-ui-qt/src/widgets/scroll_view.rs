@@ -83,15 +83,25 @@ impl ScrollView {
     pub fn size(&self) -> Result<Size>;
 
     pub fn set_size(&mut self, s: Size) -> Result<()> {
-        self.widget.set_size(s)?;
-        self.measure().map(|_| ())
+        let prev = self.shared.programmatic.replace(true);
+        let res = self
+            .widget
+            .set_size(s)
+            .and_then(|()| self.measure().map(|_| ()));
+        self.shared.programmatic.set(prev);
+        res
     }
 
     pub fn measure(&mut self) -> Result<Measurement> {
-        let rect = self.view.widget.as_ref().childrenRect()?;
-        self.view
-            .set_size(Size::new((rect.x2 + 1) as f64, (rect.y2 + 1) as f64))?;
-        Ok(Measurement::default())
+        let prev = self.shared.programmatic.replace(true);
+        let res = (|| {
+            let rect = self.view.widget.as_ref().childrenRect()?;
+            self.view
+                .set_size(Size::new((rect.x2 + 1) as f64, (rect.y2 + 1) as f64))?;
+            Ok(Measurement::default())
+        })();
+        self.shared.programmatic.set(prev);
+        res
     }
 
     pub fn hscroll(&self) -> Result<bool> {

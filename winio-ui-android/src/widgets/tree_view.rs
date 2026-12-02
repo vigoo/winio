@@ -33,6 +33,7 @@ use crate::{
     vm_exec,
 };
 
+#[derive(Debug)]
 struct TreeNode {
     parent: Option<TreeNodeId>,
     children: Vec<TreeNodeId>,
@@ -41,6 +42,7 @@ struct TreeNode {
     expanded: bool,
 }
 
+#[derive(Debug)]
 struct TreeModel {
     next_id: usize,
     nodes: HashMap<TreeNodeId, TreeNode>,

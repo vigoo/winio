@@ -284,6 +284,20 @@ fn apply_a11y_update(c: &mut CanvasState, update: accesskit::TreeUpdate) {
     for (id, node) in &update.nodes {
         c.a11y_nodes.insert(*id, node.clone());
     }
+    if let Some(root) = c.a11y_root {
+        let mut reachable = std::collections::HashSet::new();
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if reachable.insert(id)
+                && let Some(node) = c.a11y_nodes.get(&id)
+            {
+                for &child in node.children() {
+                    stack.push(child);
+                }
+            }
+        }
+        c.a11y_nodes.retain(|id, _| reachable.contains(id));
+    }
     c.a11y_updates.push(update);
 }
 

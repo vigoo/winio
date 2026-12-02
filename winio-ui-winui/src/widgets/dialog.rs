@@ -26,7 +26,7 @@ use windows_sys::Win32::{
 use winio_callback::Callback;
 use winio_handle::{AsContainer, AsWindow, BorrowedContainer, BorrowedWidget, BorrowedWindow};
 use winio_pollable::GlobalRuntime;
-use winio_primitive::{Point, Size};
+use winio_primitive::{Modifiers, Point, Size};
 use winio_ui_windows_common::{Backdrop, set_backdrop, syscall, window_use_dark_mode};
 use winui3::Microsoft::UI::{
     Dispatching::{DispatcherQueue, DispatcherQueueHandler},
@@ -242,6 +242,11 @@ impl Dialog {
                         args.SetHandled(true)?;
                         on_cancel.signal::<GlobalRuntime>(());
                     } else if key == VirtualKey::Enter {
+                        if crate::platform::keyboard::current_modifiers()
+                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::META)
+                        {
+                            return Ok(());
+                        }
                         let default_ctrl =
                             default_button.borrow().as_ref().and_then(|w| w.upgrade());
                         if let Some(ctrl) = &default_ctrl

@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DeclaredClass, MainThreadOnly, define_class, msg_send,
+    DeclaredClass, MainThreadOnly, Message, define_class, msg_send,
     rc::{Allocated, Retained},
     runtime::ProtocolObject,
 };
@@ -196,16 +196,17 @@ define_class! {
 
     unsafe impl NSObjectProtocol for ScrollViewDelegate {}
 
+    #[allow(non_snake_case)]
     unsafe impl UIScrollViewDelegate for ScrollViewDelegate {
         #[unsafe(method(scrollViewDidScroll:))]
         fn scrollViewDidScroll(&self, _scroll_view: &UIScrollView) {
+            let _keep_alive = self.retain();
             if !self.ivars().programmatic.get() {
                 self.ivars().on_scroll.signal::<GlobalRuntime>(());
             }
         }
     }
 
-    #[allow(non_snake_case)]
     impl ScrollViewDelegate {
         #[unsafe(method_id(init))]
         fn init(this: Allocated<Self>) -> Option<Retained<Self>> {

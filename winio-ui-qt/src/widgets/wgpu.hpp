@@ -9,6 +9,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QOpenGLWidget>
+#include <QPointer>
 #include <QWheelEvent>
 #include <QWidget>
 #include <cstdint>
@@ -137,3 +138,4 @@ void wgpu_canvas_register_focus_out_event(QWidget &w,
 void wgpu_canvas_register_context_menu_event(
     QWidget &w, callback_fn_t<void(double, double)> callback,
     std::uint8_t const *data);
+void wgpu_canvas_disconnect(QWidget &w);

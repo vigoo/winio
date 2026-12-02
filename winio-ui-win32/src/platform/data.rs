@@ -14,7 +14,7 @@ use windows_core::{Error, Result, WIN32_ERROR};
 use windows_sys::Win32::{
     Foundation::{ERROR_INVALID_DATA, GlobalFree, HGLOBAL},
     System::{
-        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
+        Memory::{GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         Ole::{CF_HDROP, CF_UNICODETEXT},
     },
 };
@@ -59,14 +59,15 @@ impl HGlobal {
 
     pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self> {
         unsafe {
-            let hglobal = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1));
+            let hglobal = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes.len());
             if hglobal.is_null() {
                 return Err(Error::from_thread());
             }
             let this = Self(hglobal);
-            let mut guard = LockGuard::new(this.0)?;
-            guard[..bytes.len()].copy_from_slice(bytes);
-            drop(guard);
+            if !bytes.is_empty() {
+                let mut guard = LockGuard::new(this.0)?;
+                guard[..bytes.len()].copy_from_slice(bytes);
+            }
             Ok(this)
         }
     }
@@ -138,7 +139,9 @@ impl DerefMut for LockGuard<'_> {
 
 impl Drop for LockGuard<'_> {
     fn drop(&mut self) {
-        unsafe { GlobalUnlock(self.hglobal) };
+        if self.len != 0 {
+            unsafe { GlobalUnlock(self.hglobal) };
+        }
     }
 }
 

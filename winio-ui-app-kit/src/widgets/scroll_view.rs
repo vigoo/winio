@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DeclaredClass, MainThreadOnly, define_class, msg_send,
+    DeclaredClass, MainThreadOnly, Message, define_class, msg_send,
     rc::{Allocated, Retained},
     sel,
 };
@@ -235,6 +235,7 @@ define_class! {
 
         #[unsafe(method(onBoundsDidChange:))]
         unsafe fn onBoundsDidChange(&self, _notification: &NSNotification) {
+            let _keep_alive = self.retain();
             if !self.ivars().programmatic.get() {
                 self.ivars().on_scroll.signal::<GlobalRuntime>(());
             }

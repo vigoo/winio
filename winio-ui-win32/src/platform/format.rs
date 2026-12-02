@@ -179,7 +179,7 @@ pub(crate) fn decode_dib(bytes: &[u8]) -> Option<DynamicImage> {
     let height = header.biHeight.unsigned_abs();
     let top_down = header.biHeight < 0;
     let bpp = (header.biBitCount / 8) as usize;
-    let stride = ((width as usize * bpp + 3) & !3) as usize;
+    let stride = (width as usize).checked_mul(bpp)?.checked_add(3)? & !3;
 
     let (offset, red_mask, green_mask, blue_mask, alpha_mask) = match (bpp, header.biCompression) {
         (3, BI_RGB) => (header.biSize as usize, 0, 0, 0, 0),
@@ -219,7 +219,8 @@ pub(crate) fn decode_dib(bytes: &[u8]) -> Option<DynamicImage> {
         _ => return None,
     };
 
-    if bytes.len() < offset + stride * height as usize {
+    let required = stride.checked_mul(height as usize)?.checked_add(offset)?;
+    if bytes.len() < required {
         return None;
     }
 

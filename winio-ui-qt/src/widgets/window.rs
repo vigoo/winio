@@ -1,71 +1,83 @@
-use std::{fmt::Debug, mem::ManuallyDrop, pin::Pin};
+use std::{fmt::Debug, mem::ManuallyDrop, pin::Pin, rc::Rc};
 
 use cxx::UniquePtr;
 use winio_callback::Callback;
 use winio_handle::{AsContainer, AsWindow, BorrowedContainer, BorrowedWindow};
 use winio_primitive::{Point, Size};
 
-use crate::{GlobalRuntime, Result, StaticCastTo, widgets::impl_static_cast};
+use crate::{
+    GlobalRuntime, Result, StaticCastTo,
+    widgets::{QWidgetPointer, impl_static_cast, widget_weak},
+};
 
 pub struct Window {
-    on_resize: Box<Callback<Size>>,
-    on_move: Box<Callback<Point>>,
-    on_close: Box<Callback<()>>,
-    on_theme: Box<Callback<()>>,
-    on_dpi: Box<Callback<()>>,
-    widget: UniquePtr<ffi::QMainWindow>,
+    // Owned via Qt `deleteLater()` in `Drop` (never synchronous `delete`) and
+    // guarded by `weak_ref` so dropping inside a Qt event handler or singleShot
+    // timer cannot UAF or double-free.
+    widget: ManuallyDrop<UniquePtr<ffi::QMainWindow>>,
     content: ManuallyDrop<UniquePtr<ffi::QWidget>>,
+    weak_ref: QWidgetPointer,
+    on_resize: Rc<Callback<Size>>,
+    on_move: Rc<Callback<Point>>,
+    on_close: Rc<Callback<()>>,
+    on_theme: Rc<Callback<()>>,
+    on_dpi: Rc<Callback<()>>,
 }
 
 impl Window {
     pub fn new() -> Result<Self> {
         let mut widget = ffi::new_main_window()?;
         let mut content = ffi::new_central_widget(widget.pin_mut())?;
-        let on_resize = Box::new(Callback::new());
-        let on_move = Box::new(Callback::new());
-        let on_close = Box::new(Callback::new());
-        let on_theme = Box::new(Callback::new());
-        let on_dpi = Box::new(Callback::new());
+        let weak_ref = unsafe {
+            let w: Pin<&mut ffi::QWidget> = widget.pin_mut().static_cast_mut();
+            widget_weak(w.get_unchecked_mut())?
+        };
+        let on_resize = Rc::new(Callback::new());
+        let on_move = Rc::new(Callback::new());
+        let on_close = Rc::new(Callback::new());
+        let on_theme = Rc::new(Callback::new());
+        let on_dpi = Rc::new(Callback::new());
         unsafe {
             ffi::central_widget_register_resize_event(
                 content.pin_mut(),
                 Self::on_resize,
-                on_resize.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_resize).cast(),
             )?;
             ffi::main_window_register_move_event(
                 widget.pin_mut(),
                 Self::on_move,
-                on_move.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_move).cast(),
             )?;
             ffi::main_window_register_close_event(
                 widget.pin_mut(),
                 Self::on_close,
-                on_close.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_close).cast(),
             )?;
             ffi::main_window_register_theme_event(
                 widget.pin_mut(),
                 Self::on_theme,
-                on_theme.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_theme).cast(),
             )?;
             ffi::main_window_register_dpi_event(
                 widget.pin_mut(),
                 Self::on_dpi,
-                on_dpi.as_ref() as *const _ as _,
+                Rc::as_ptr(&on_dpi).cast(),
             )?;
         }
         Ok(Self {
+            widget: ManuallyDrop::new(widget),
+            content: ManuallyDrop::new(content),
+            weak_ref,
             on_resize,
             on_move,
             on_close,
             on_theme,
             on_dpi,
-            widget,
-            content: ManuallyDrop::new(content),
         })
     }
 
     fn as_ref_qwidget(&self) -> &ffi::QWidget {
-        (*self.widget).static_cast()
+        (**self.widget).static_cast()
     }
 
     fn pin_mut_qwidget(&mut self) -> Pin<&mut ffi::QWidget> {
@@ -125,38 +137,44 @@ impl Window {
         Ok(())
     }
 
+    fn retain_rc<T>(ptr: *const u8) -> Option<Rc<T>> {
+        if ptr.is_null() {
+            return None;
+        }
+        let ptr = ptr as *const T;
+        unsafe {
+            Rc::increment_strong_count(ptr);
+            Some(Rc::from_raw(ptr))
+        }
+    }
+
     fn on_resize(c: *const u8, width: i32, height: i32) {
-        let c = c as *const Callback<Size>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<Size>>(c) {
             c.signal::<GlobalRuntime>(Size::new(width as _, height as _));
         }
     }
 
     fn on_move(c: *const u8, x: i32, y: i32) {
-        let c = c as *const Callback<Point>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<Point>>(c) {
             c.signal::<GlobalRuntime>(Point::new(x as _, y as _));
         }
     }
 
     fn on_close(c: *const u8) -> bool {
-        let c = c as *const Callback<()>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<()>>(c) {
             c.signal::<GlobalRuntime>(());
         }
         true
     }
 
     fn on_theme(c: *const u8) {
-        let c = c as *const Callback<()>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<()>>(c) {
             c.signal::<GlobalRuntime>(());
         }
     }
 
     fn on_dpi(c: *const u8) {
-        let c = c as *const Callback<()>;
-        if let Some(c) = unsafe { c.as_ref() } {
+        if let Some(c) = Self::retain_rc::<Callback<()>>(c) {
             c.signal::<GlobalRuntime>(());
         }
     }
@@ -179,6 +197,14 @@ impl Window {
 
     pub async fn wait_scale_factor_changed(&self) {
         self.on_dpi.wait().await
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if !self.weak_ref.isNull() {
+            let _ = ffi::main_window_destroy(self.widget.pin_mut());
+        }
     }
 }
 
@@ -239,5 +265,6 @@ mod ffi {
             callback: unsafe fn(*const u8),
             data: *const u8,
         ) -> Result<()>;
+        fn main_window_destroy(w: Pin<&mut QMainWindow>) -> Result<()>;
     }
 }

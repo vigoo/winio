@@ -5,6 +5,7 @@
 #include <QEvent>
 #include <QMainWindow>
 #include <QMoveEvent>
+#include <QPointer>
 #include <QResizeEvent>
 #include <QWidget>
 #include <memory>
@@ -14,6 +15,7 @@ struct WinioMainWindow : public QMainWindow {
     callback_t<bool()> m_close_callback;
     callback_t<void()> m_theme_callback;
     callback_t<void()> m_dpi_callback;
+    std::shared_ptr<bool> m_alive;
 
     WinioMainWindow(QWidget *parent);
     ~WinioMainWindow() override;
@@ -59,3 +61,4 @@ void main_window_register_dpi_event(QMainWindow &w,
 void central_widget_register_resize_event(QWidget &w,
                                           callback_fn_t<void(int, int)> callback,
                                           std::uint8_t const *data);
+void main_window_destroy(QMainWindow &w);

@@ -11,14 +11,14 @@ use block2::RcBlock;
 use compio_log::*;
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    AnyThread, DeclaredClass, MainThreadOnly, define_class, msg_send,
+    AnyThread, DeclaredClass, MainThreadOnly, Message, define_class, msg_send,
     rc::{Allocated, Retained},
 };
 #[cfg(feature = "accessibility")]
 use objc2::{runtime::AnyObject, sel};
 use objc2_app_kit::{
-    NSCursor, NSEvent, NSEventType, NSGraphicsContext, NSMenu, NSTrackingArea,
-    NSTrackingAreaOptions, NSView,
+    NSCursor, NSEvent, NSEventModifierFlags, NSEventType, NSGraphicsContext, NSMenu,
+    NSTrackingArea, NSTrackingAreaOptions, NSView,
 };
 #[cfg(feature = "accessibility")]
 use objc2_app_kit::{NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification};
@@ -581,6 +581,7 @@ define_class! {
 
         #[unsafe(method(becomeFirstResponder))]
         unsafe fn becomeFirstResponder(&self) -> bool {
+            let _keep_alive = self.retain();
             let accepted: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
             if accepted {
                 self.ivars().keyboard.sync_modifiers(NSEvent::modifierFlags_class());
@@ -593,6 +594,7 @@ define_class! {
 
         #[unsafe(method(resignFirstResponder))]
         unsafe fn resignFirstResponder(&self) -> bool {
+            let _keep_alive = self.retain();
             let accepted: bool = unsafe { msg_send![super(self), resignFirstResponder] };
             if accepted {
                 #[cfg(feature = "accessibility")]
@@ -698,17 +700,22 @@ define_class! {
 
         #[unsafe(method(keyDown:))]
         unsafe fn keyDown(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.ivars().keyboard.key_down(event);
-            self.ivars().keyboard.key_char(event);
+            if self.window().is_some() {
+                self.ivars().keyboard.key_char(event);
+            }
         }
 
         #[unsafe(method(keyUp:))]
         unsafe fn keyUp(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.ivars().keyboard.key_up(event);
         }
 
         #[unsafe(method(flagsChanged:))]
         unsafe fn flagsChanged(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.ivars().keyboard.flags_changed(event.modifierFlags());
         }
 
@@ -725,33 +732,48 @@ define_class! {
 
         #[unsafe(method(mouseDown:))]
         unsafe fn mouseDown(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
+            let ctrl_click = event
+                .modifierFlags()
+                .contains(NSEventModifierFlags::Control);
+            let pos = self.event_point(event);
             self.handle_mouse_down(event);
+            if ctrl_click && self.window().is_some() {
+                self.ivars().context_menu.signal::<GlobalRuntime>(pos);
+            }
         }
 
         #[unsafe(method(rightMouseDown:))]
         unsafe fn rightMouseDown(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             let pos = self.event_point(event);
             self.handle_mouse_down(event);
-            self.ivars().context_menu.signal::<GlobalRuntime>(pos);
+            if self.window().is_some() {
+                self.ivars().context_menu.signal::<GlobalRuntime>(pos);
+            }
         }
 
         #[unsafe(method(otherMouseDown:))]
         unsafe fn otherMouseDown(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.handle_mouse_down(event);
         }
 
         #[unsafe(method(mouseUp:))]
         unsafe fn mouseUp(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.handle_mouse_up(event);
         }
 
         #[unsafe(method(rightMouseUp:))]
         unsafe fn rightMouseUp(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.handle_mouse_up(event);
         }
 
         #[unsafe(method(otherMouseUp:))]
         unsafe fn otherMouseUp(&self, event: &NSEvent) {
+            let _keep_alive = self.retain();
             self.handle_mouse_up(event);
         }
 

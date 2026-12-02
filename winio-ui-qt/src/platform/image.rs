@@ -114,6 +114,12 @@ impl ImageData {
                 "image dimensions must be non-zero",
             )));
         }
+        let height_i32 = i32::try_from(height).map_err(|_| {
+            Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "image dimensions overflow",
+            ))
+        })?;
         let stride = width
             .checked_mul(4)
             .and_then(|s| i32::try_from(s).ok())
@@ -150,7 +156,7 @@ impl ImageData {
             }
         };
         let image = unsafe {
-            ffi::new_image_argb32_premultiplied(width as _, height as _, stride, buffer.as_ptr())?
+            ffi::new_image_argb32_premultiplied(width as _, height_i32, stride, buffer.as_ptr())?
         };
         Ok(Self { buffer, image })
     }
@@ -161,6 +167,12 @@ impl ImageData {
         pixels: &[u8],
         _options: DrawingImageOptions,
     ) -> Result<Self> {
+        let height_i32 = i32::try_from(height).map_err(|_| {
+            Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "image dimensions overflow",
+            ))
+        })?;
         let stride = width
             .checked_mul(4)
             .and_then(|s| i32::try_from(s).ok())
@@ -187,15 +199,25 @@ impl ImageData {
         let mut buffer = pixels[..expected].to_vec();
         rgba8_to_argb32_premultiplied(&mut buffer);
         let image = unsafe {
-            ffi::new_image_argb32_premultiplied(width as _, height as _, stride, buffer.as_ptr())?
+            ffi::new_image_argb32_premultiplied(width as _, height_i32, stride, buffer.as_ptr())?
         };
         Ok(Self { buffer, image })
     }
 
     /// Create an image filled with transparent pixels.
     fn new_empty(size: BitmapSize) -> Result<Self> {
-        let width = size.width as i32;
-        let height = size.height as i32;
+        let width = i32::try_from(size.width).map_err(|_| {
+            Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "image dimensions overflow",
+            ))
+        })?;
+        let height = i32::try_from(size.height).map_err(|_| {
+            Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "image dimensions overflow",
+            ))
+        })?;
         Ok(Self {
             buffer: Vec::new(),
             image: ffi::new_image_empty_argb32_premultiplied(width, height)?,

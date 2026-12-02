@@ -392,18 +392,25 @@ void WinioWgpuCanvas::wheelEvent(QWheelEvent *event) {
 }
 
 void WinioWgpuCanvas::keyPressEvent(QKeyEvent *event) {
+    QPointer<WinioWgpuCanvas> guard(this);
     if (m_key_down_callback) {
-        auto &[callback, data] = *m_key_down_callback;
+        auto [callback, data] = *m_key_down_callback;
         callback(data, event->key(), pack_qt_modifiers(event->modifiers()),
                  event->isAutoRepeat());
     }
+    if (!guard) {
+        return;
+    }
     if (m_key_char_callback) {
-        auto &[callback, data] = *m_key_char_callback;
+        auto [callback, data] = *m_key_char_callback;
         callback(data, event->text());
     }
 }
 
 void WinioWgpuCanvas::keyReleaseEvent(QKeyEvent *event) {
+    if (event->isAutoRepeat()) {
+        return;
+    }
     if (m_key_up_callback) {
         auto &[callback, data] = *m_key_up_callback;
         callback(data, event->key(), pack_qt_modifiers(event->modifiers()));
@@ -567,4 +574,22 @@ void wgpu_canvas_register_context_menu_event(
     std::uint8_t const *data) {
     static_cast<WinioWgpuCanvas &>(w).m_context_menu_callback =
         std::make_tuple(std::move(callback), data);
+}
+
+void wgpu_canvas_disconnect(QWidget &w) {
+    auto &c = static_cast<WinioWgpuCanvas &>(w);
+    c.m_move_callback.reset();
+    c.m_enter_callback.reset();
+    c.m_leave_callback.reset();
+    c.m_press_callback.reset();
+    c.m_release_callback.reset();
+    c.m_wheel_callback.reset();
+    c.m_key_down_callback.reset();
+    c.m_key_up_callback.reset();
+    c.m_key_char_callback.reset();
+    c.m_focus_in_callback.reset();
+    c.m_focus_out_callback.reset();
+    c.m_context_menu_callback.reset();
+    c.clear_image();
+    c.clear_dmabuf();
 }

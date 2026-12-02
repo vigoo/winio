@@ -173,11 +173,11 @@ fn lookup_brush(key: &HSTRING) -> Result<MUXM::Brush> {
 }
 
 pub struct Splitter {
+    _revokers: Vec<EventRevoker>,
     handle: Widget,
     first: View,
     second: View,
     state: SendWrapper<Rc<SplitterState>>,
-    _revokers: Vec<EventRevoker>,
 }
 
 impl std::fmt::Debug for Splitter {

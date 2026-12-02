@@ -72,10 +72,15 @@ impl ScrollView {
     pub fn size(&self) -> Result<Size>;
 
     pub fn set_size(&mut self, s: Size) -> Result<()> {
-        self.handle.set_size(s)?;
-        self.swindow.set_max_content_height(s.height as _);
-        self.swindow.set_max_content_width(s.width as _);
-        Ok(())
+        let prev = self.programmatic.replace(true);
+        let res = (|| {
+            self.handle.set_size(s)?;
+            self.swindow.set_max_content_height(s.height as _);
+            self.swindow.set_max_content_width(s.width as _);
+            Ok(())
+        })();
+        self.programmatic.set(prev);
+        res
     }
 
     pub fn measure(&mut self) -> Result<Measurement> {

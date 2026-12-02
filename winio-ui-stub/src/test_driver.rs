@@ -865,9 +865,11 @@ pub fn tree_drop(id: StubId, proposal: TreeDropProposal) -> bool {
     {
         return false;
     }
-    if let Some(cb) = can_drop
-        && !cb(proposal)
-    {
+    let allowed = match can_drop {
+        Some(cb) => cb(proposal),
+        None => proposal.target != Some(proposal.source),
+    };
+    if !allowed {
         return false;
     }
     sig.push(proposal);

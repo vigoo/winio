@@ -7,7 +7,7 @@ use std::{
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, rc::Retained,
     runtime::ProtocolObject,
 };
 use objc2_core_foundation::{CGPoint, CGRect};
@@ -120,6 +120,7 @@ impl TreeModel {
 }
 
 struct TreeViewShared {
+    alive: Cell<bool>,
     programmatic: Cell<bool>,
     drag_enabled: Cell<bool>,
     model: RefCell<TreeModel>,
@@ -154,6 +155,7 @@ impl TreeView {
 
         catch(|| unsafe {
             let shared = Rc::new(TreeViewShared {
+                alive: Cell::new(true),
                 programmatic: Cell::new(false),
                 drag_enabled: Cell::new(false),
                 model: RefCell::new(TreeModel::new()),
@@ -530,6 +532,7 @@ impl TreeView {
 
 impl Drop for TreeView {
     fn drop(&mut self) {
+        self.shared.alive.set(false);
         unsafe {
             self.table.setDelegate(None);
             self.table.setDataSource(None);
@@ -590,16 +593,16 @@ define_class! {
                 }
                 (id, toggled)
             };
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
             if let Some(expanded) = toggled {
-                let selected_row = self
-                    .ivars()
-                    .shared
+                let selected_row = shared
                     .model
                     .borrow()
                     .visible_rows
                     .iter()
                     .position(|&(rid, _)| rid == id);
-                self.ivars().shared.programmatic.set(true);
+                shared.programmatic.set(true);
                 table_view.reloadData();
                 if let Some(row) = selected_row {
                     let ip = NSIndexPath::indexPathForRow_inSection(row as NSInteger, 0);
@@ -609,17 +612,16 @@ define_class! {
                         UITableViewScrollPosition::None,
                     );
                 }
-                self.ivars().shared.programmatic.set(false);
+                shared.programmatic.set(false);
                 if expanded {
-                    self.ivars().shared.on_expand.signal::<GlobalRuntime>(id);
+                    shared.on_expand.signal::<GlobalRuntime>(id);
                 } else {
-                    self.ivars().shared.on_collapse.signal::<GlobalRuntime>(id);
+                    shared.on_collapse.signal::<GlobalRuntime>(id);
                 }
             }
-            self.ivars()
-                .shared
-                .on_select
-                .signal::<GlobalRuntime>(Some(id));
+            if shared.alive.get() {
+                shared.on_select.signal::<GlobalRuntime>(Some(id));
+            }
         }
 
         #[unsafe(method(tableView:didDeselectRowAtIndexPath:))]
@@ -628,11 +630,13 @@ define_class! {
             _table_view: &UITableView,
             _index_path: &NSIndexPath,
         ) {
-            if self.ivars().shared.programmatic.get() {
+            let _keep_alive = self.retain();
+            let shared = self.ivars().shared.clone();
+            if !shared.alive.get() || shared.programmatic.get() {
                 return;
             }
-            self.ivars().shared.model.borrow_mut().selected = None;
-            self.ivars().shared.on_select.signal::<GlobalRuntime>(None);
+            shared.model.borrow_mut().selected = None;
+            shared.on_select.signal::<GlobalRuntime>(None);
         }
     }
 
