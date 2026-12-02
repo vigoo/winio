@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::HashMap, ptr::NonNull, rc::Rc};
 
-use block2::{RcBlock, StackBlock};
+use block2::StackBlock;
 use inherit_methods_macro::inherit_methods;
 use objc2::{AnyThread, MainThreadOnly, rc::Retained};
 use objc2_foundation::{MainThreadMarker, NSArray, NSSize, NSString};
@@ -233,10 +233,10 @@ impl Window {
                 bounds.size,
             );
             let wnd = self.wnd.clone();
-            let block = RcBlock::new(move |_ctx: NonNull<UIGraphicsImageRendererContext>| {
+            let block = StackBlock::new(move |_ctx: NonNull<UIGraphicsImageRendererContext>| {
                 wnd.drawViewHierarchyInRect_afterScreenUpdates(bounds, true);
             });
-            let data = unsafe { renderer.PNGDataWithActions(RcBlock::as_ptr(&block)) };
+            let data = unsafe { renderer.PNGDataWithActions(&block) };
             Some(data.to_vec())
         })?;
         let Some(bytes) = bytes else {

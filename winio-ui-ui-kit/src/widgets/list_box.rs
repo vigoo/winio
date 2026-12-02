@@ -510,16 +510,13 @@ define_class! {
             _table_view: &UITableView,
             index_path: &NSIndexPath,
         ) -> Option<Retained<NSIndexPath>> {
-            let r = index_path.row();
-            if r < 0 {
-                return None;
-            }
-            let selectable = self
-                .ivars()
-                .data
-                .borrow()
-                .get(r as usize)
-                .is_some_and(RowEntry::is_selectable);
+            let selectable = usize::try_from(index_path.row()).ok().is_some_and(|r| {
+                self.ivars()
+                    .data
+                    .borrow()
+                    .get(r)
+                    .is_some_and(RowEntry::is_selectable)
+            });
             if selectable {
                 Some(index_path.retain())
             } else {
@@ -533,16 +530,13 @@ define_class! {
             _table_view: &UITableView,
             index_path: &NSIndexPath,
         ) -> CGFloat {
-            let r = index_path.row();
-            if r < 0 {
-                return 44.0;
-            }
-            let row = r as usize;
-            self.ivars()
-                .data
-                .borrow()
-                .get(row)
-                .map_or(44.0, |e| e.row_height(row))
+            usize::try_from(index_path.row()).ok().map_or(44.0, |row| {
+                self.ivars()
+                    .data
+                    .borrow()
+                    .get(row)
+                    .map_or(44.0, |e| e.row_height(row))
+            })
         }
 
         #[unsafe(method(tableView:didSelectRowAtIndexPath:))]
@@ -581,44 +575,45 @@ define_class! {
             table_view: &UITableView,
             index_path: &NSIndexPath,
         ) -> Option<Retained<UITableViewCell>> {
-            let row = index_path.row() as usize;
-            let entry = self.ivars().data.borrow().get(row)?.clone();
-            match entry {
-                RowEntry::Plain(text) => {
-                    let cell_id = ns_string!("WinioPlainCell");
-                    let cell = table_view
-                        .dequeueReusableCellWithIdentifier(cell_id)
-                        .unwrap_or_else(|| {
-                            let mtm = table_view.mtm();
-                            UITableViewCell::initWithStyle_reuseIdentifier(
-                                UITableViewCell::alloc(mtm),
-                                UITableViewCellStyle::Default,
-                                Some(cell_id),
-                            )
-                        });
-                    cell.setSelectionStyle(UITableViewCellSelectionStyle::Default);
-                    let config = cell.defaultContentConfiguration();
-                    config.setText(Some(&NSString::from_str(&text)));
-                    let config = ProtocolObject::from_ref(&*config);
-                    cell.setContentConfiguration(Some(config));
-                    Some(cell)
+            usize::try_from(index_path.row()).ok().and_then(|row| {
+                let entry = self.ivars().data.borrow().get(row).cloned()?;
+                match entry {
+                    RowEntry::Plain(text) => {
+                        let cell_id = ns_string!("WinioPlainCell");
+                        let cell = table_view
+                            .dequeueReusableCellWithIdentifier(cell_id)
+                            .unwrap_or_else(|| {
+                                let mtm = table_view.mtm();
+                                UITableViewCell::initWithStyle_reuseIdentifier(
+                                    UITableViewCell::alloc(mtm),
+                                    UITableViewCellStyle::Default,
+                                    Some(cell_id),
+                                )
+                            });
+                        cell.setSelectionStyle(UITableViewCellSelectionStyle::Default);
+                        let config = cell.defaultContentConfiguration();
+                        config.setText(Some(&NSString::from_str(&text)));
+                        let config = ProtocolObject::from_ref(&*config);
+                        cell.setContentConfiguration(Some(config));
+                        Some(cell)
+                    }
+                    RowEntry::Rich(item) => {
+                        let cell_id = ns_string!("WinioRichCell");
+                        let cell = table_view
+                            .dequeueReusableCellWithIdentifier(cell_id)
+                            .unwrap_or_else(|| {
+                                let mtm = table_view.mtm();
+                                UITableViewCell::initWithStyle_reuseIdentifier(
+                                    UITableViewCell::alloc(mtm),
+                                    UITableViewCellStyle::Default,
+                                    Some(cell_id),
+                                )
+                            });
+                        populate_rich_cell(&cell, &item, row, table_view.bounds().size.width);
+                        Some(cell)
+                    }
                 }
-                RowEntry::Rich(item) => {
-                    let cell_id = ns_string!("WinioRichCell");
-                    let cell = table_view
-                        .dequeueReusableCellWithIdentifier(cell_id)
-                        .unwrap_or_else(|| {
-                            let mtm = table_view.mtm();
-                            UITableViewCell::initWithStyle_reuseIdentifier(
-                                UITableViewCell::alloc(mtm),
-                                UITableViewCellStyle::Default,
-                                Some(cell_id),
-                            )
-                        });
-                    populate_rich_cell(&cell, &item, row, table_view.bounds().size.width);
-                    Some(cell)
-                }
-            }
+            })
         }
     }
 }

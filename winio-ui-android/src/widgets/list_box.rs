@@ -142,7 +142,7 @@ fn build_row_view<'local>(
             tv.set_max_lines(env, 1)?;
             tv.set_ellipsize(env, &trunc_end)?;
             tv.set_text_size(env, 11.5)?;
-            tv.set_typeface_style(env, &Typeface::null(), typeface::BOLD)?;
+            tv.set_typeface_style(env, Typeface::null(), typeface::BOLD)?;
             tv.as_view().set_alpha(env, 0.6)?;
             root.as_view_group().add_view(env, tv.as_view())?;
         }
@@ -181,7 +181,7 @@ fn build_row_view<'local>(
             title_tv.set_max_lines(env, 1)?;
             title_tv.set_ellipsize(env, &trunc_end)?;
             title_tv.set_text_size(env, 14.5)?;
-            title_tv.set_typeface_style(env, &Typeface::null(), typeface::BOLD)?;
+            title_tv.set_typeface_style(env, Typeface::null(), typeface::BOLD)?;
             if let Some(c) = item.text_color {
                 title_tv.set_text_color(env, color_to_argb(c))?;
             }

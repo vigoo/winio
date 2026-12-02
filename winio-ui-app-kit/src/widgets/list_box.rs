@@ -7,11 +7,11 @@ use objc2::{
     runtime::ProtocolObject,
 };
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBorderType, NSBox, NSBoxType, NSColor, NSControl,
-    NSControlTextEditingDelegate, NSFont, NSFontAttributeName, NSFontWeightMedium,
-    NSFontWeightSemibold, NSLineBreakMode, NSScrollView, NSStringDrawing, NSTableColumn,
-    NSTableView, NSTableViewColumnAutoresizingStyle, NSTableViewDataSource, NSTableViewDelegate,
-    NSTextAlignment, NSTextField, NSTitlePosition, NSView,
+    NSAutoresizingMaskOptions, NSBox, NSBoxType, NSColor, NSControl, NSControlTextEditingDelegate,
+    NSFont, NSFontAttributeName, NSFontWeightMedium, NSFontWeightSemibold, NSLineBreakMode,
+    NSScrollView, NSStringDrawing, NSTableColumn, NSTableView, NSTableViewColumnAutoresizingStyle,
+    NSTableViewDataSource, NSTableViewDelegate, NSTextAlignment, NSTextField, NSTitlePosition,
+    NSView,
 };
 use objc2_core_foundation::CGFloat;
 use objc2_foundation::{
@@ -71,7 +71,7 @@ fn make_color_box(
 ) -> Retained<NSBox> {
     let b = NSBox::initWithFrame(mtm.alloc::<NSBox>(), frame);
     b.setBoxType(NSBoxType::Custom);
-    b.setBorderType(NSBorderType::NoBorder);
+    b.setBorderWidth(0.0);
     b.setTitlePosition(NSTitlePosition::NoTitle);
     b.setFillColor(color);
     if corner_radius > 0.0 {
@@ -556,27 +556,24 @@ define_class! {
 
         #[unsafe(method(tableView:shouldSelectRow:))]
         fn tableView_shouldSelectRow(&self, _table_view: &NSTableView, row: NSInteger) -> bool {
-            if row < 0 {
-                return false;
-            }
-            self.ivars()
-                .data
-                .borrow()
-                .get(row as usize)
-                .is_some_and(RowEntry::is_selectable)
+            usize::try_from(row).ok().is_some_and(|r| {
+                self.ivars()
+                    .data
+                    .borrow()
+                    .get(r)
+                    .is_some_and(RowEntry::is_selectable)
+            })
         }
 
         #[unsafe(method(tableView:heightOfRow:))]
         fn tableView_heightOfRow(&self, _table_view: &NSTableView, row: NSInteger) -> CGFloat {
-            if row < 0 {
-                return 22.0;
-            }
-            let r = row as usize;
-            self.ivars()
-                .data
-                .borrow()
-                .get(r)
-                .map_or(22.0, |e| e.row_height(r))
+            usize::try_from(row).ok().map_or(22.0, |r| {
+                self.ivars()
+                    .data
+                    .borrow()
+                    .get(r)
+                    .map_or(22.0, |e| e.row_height(r))
+            })
         }
 
         #[unsafe(method_id(tableView:viewForTableColumn:row:))]
@@ -586,16 +583,14 @@ define_class! {
             table_column: Option<&NSTableColumn>,
             row: NSInteger,
         ) -> Option<Retained<NSView>> {
-            if row < 0 {
-                return None;
-            }
-            let r = row as usize;
-            let entry = self.ivars().data.borrow().get(r)?.clone();
-            let width = table_column
-                .map(|c| c.width())
-                .filter(|w| *w > 0.0)
-                .unwrap_or_else(|| table_view.bounds().size.width);
-            Some(build_row_view(table_view.mtm(), &entry, r, width))
+            usize::try_from(row).ok().and_then(|r| {
+                let entry = self.ivars().data.borrow().get(r).cloned()?;
+                let width = table_column
+                    .map(|c| c.width())
+                    .filter(|w| *w > 0.0)
+                    .unwrap_or_else(|| table_view.bounds().size.width);
+                Some(build_row_view(table_view.mtm(), &entry, r, width))
+            })
         }
     }
 
