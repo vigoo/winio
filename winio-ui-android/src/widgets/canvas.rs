@@ -438,7 +438,7 @@ impl<'a> DrawingContext<'a> {
             return Ok(());
         }
         while self.clip_depth > 0 {
-            let _ = vm_exec(|env| {
+            let _ = vm_exec(|env| -> Result<()> {
                 self.canvas.restore(env)?;
                 Ok(())
             });
@@ -520,7 +520,7 @@ impl<'a> DrawingContext<'a> {
     pub fn push_clip(&mut self, rect: Rect) -> Result<()> {
         let w = rect.size.width.max(0.0);
         let h = rect.size.height.max(0.0);
-        vm_exec(|env| {
+        vm_exec(|env| -> Result<()> {
             self.canvas.save(env)?;
             self.canvas.clip_rect(
                 env,
@@ -537,7 +537,7 @@ impl<'a> DrawingContext<'a> {
 
     pub fn pop_clip(&mut self) -> Result<()> {
         if self.clip_depth > 0 {
-            vm_exec(|env| {
+            vm_exec(|env| -> Result<()> {
                 let matrix = self.canvas.get_matrix(env)?;
                 self.canvas.restore(env)?;
                 self.canvas.set_matrix(env, &matrix)?;

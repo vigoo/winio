@@ -5,7 +5,7 @@ use std::sync::{
 
 use jni::{
     objects::JObject,
-    refs::{Global, LoaderContext},
+    refs::{Global, LoaderContext, Reference},
 };
 use jni_min_helper::DynamicProxy;
 use winio_callback::SyncCallback;

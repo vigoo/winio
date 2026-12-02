@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use inherit_methods_macro::inherit_methods;
 use objc2::{
-    DeclaredClass, MainThreadOnly, Message, define_class, msg_send,
+    DefinedClass, MainThreadOnly, Message, define_class, msg_send,
     rc::{Allocated, Retained},
     runtime::ProtocolObject,
 };

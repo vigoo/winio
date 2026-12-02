@@ -1,4 +1,4 @@
-use std::{collections::HashSet, ffi::OsString, mem::size_of};
+use std::{collections::HashSet, ffi::OsString};
 
 use image::{DynamicImage, RgbaImage};
 use widestring::{U16CString, U16Str, U16String, u16str};

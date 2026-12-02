@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -16,38 +17,40 @@ jobs:
   check:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         toolchain: ['nightly']
         target:
           - aarch64-linux-android
           - armv7-linux-androideabi
           - x86_64-linux-android
+        include:
+          - toolchain: 'stable'
+            target: aarch64-linux-android
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
         run: |
-          rustup default nightly
+          rustup toolchain install ${{ matrix.toolchain }}
+          rustup default ${{ matrix.toolchain }}
           rustup target add ${{ matrix.target }}
-      - name: Setup target
-        run: rustup target add ${{ matrix.target }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
-      - name: Build nightly ${{ matrix.target }}
+      - name: Check ${{ matrix.toolchain }} ${{ matrix.target }}
         shell: bash
         run: |
           set -ex
 
-          ARGS=("--features" "all")
+          BASE_ARGS=("--target" "${{ matrix.target }}")
+          ALL_ARGS=("--features" "all" "--target" "${{ matrix.target }}")
 
           # Add feature "nightly" if toolchain is nightly
-          if [[ "nightly" == "nightly" ]]; then
-              ARGS+=("--features" "nightly")
-          fi
-          # Specify target if target is not empty
-          if [[ -n "${{ matrix.target }}" ]]; then
-              ARGS+=("--target" "${{ matrix.target }}")
+          if [[ "${{ matrix.toolchain }}" == "nightly" ]]; then
+              BASE_ARGS+=("--features" "nightly")
+              ALL_ARGS+=("--features" "nightly")
           fi
 
           source <(cargo ndk-env --target ${{ matrix.target }})
-          cargo check --all-targets --workspace "${ARGS[@]}"
+          cargo clippy --all-targets --workspace "${BASE_ARGS[@]}"
+          cargo clippy --all-targets --workspace "${ALL_ARGS[@]}"

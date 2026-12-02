@@ -671,7 +671,6 @@ impl SwapChain {
             context.SetTarget(&bitmap);
             context.SetDpi(DPI * scalex, DPI * scaley);
             self.bitmap = Some(bitmap);
-            context.BeginDraw();
             let has_backdrop = get_root_window(&panel.cast()?)
                 .map(|w| w.SystemBackdrop().is_ok())
                 .unwrap_or_default();
@@ -692,6 +691,7 @@ impl SwapChain {
                     a: 1.0,
                 })
             };
+            context.BeginDraw();
             context.Clear(clear_color.as_ref().map(|c| c as *const _));
         }
         Ok(())
@@ -761,13 +761,13 @@ impl Canvas {
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         let size = self.size()?;
         let (scalex, scaley) = self.handle.composition_scale();
-        loop {
+        for attempt in 0..2 {
             match self
                 .swap_chain
                 .begin_draw(&self.handle, size, scalex, scaley)
             {
                 Ok(()) => break,
-                Err(e) if is_lost(&e) => self.handle_lost()?,
+                Err(e) if attempt == 0 && is_lost(&e) => self.handle_lost()?,
                 Err(e) => return Err(e),
             }
         }

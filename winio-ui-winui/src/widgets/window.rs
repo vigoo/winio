@@ -412,7 +412,7 @@ pub(crate) fn remove_menu_bar(menu_bar: &MUXC::MenuBar) {
         && let Ok(children) = grid.Children()
     {
         let mut index = 0;
-        if children.IndexOf(menu_bar, &mut index).is_ok() {
+        if children.IndexOf(menu_bar, &mut index).unwrap_or(false) {
             children.RemoveAt(index).ok();
         }
     }
@@ -441,7 +441,7 @@ pub(crate) fn remove_toolbar(toolbar: &MUXC::CommandBar) {
         && let Ok(children) = grid.Children()
     {
         let mut index = 0;
-        if children.IndexOf(toolbar, &mut index).is_ok() {
+        if children.IndexOf(toolbar, &mut index).unwrap_or(false) {
             children.RemoveAt(index).ok();
         }
     }

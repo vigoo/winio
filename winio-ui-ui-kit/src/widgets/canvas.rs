@@ -82,7 +82,7 @@ impl CanvasImpl {
 
     pub fn focus(&mut self) -> Result<()> {
         catch(|| {
-            self.view.becomeFirstResponder();
+            objc2_ui_kit::UIResponder::becomeFirstResponder(&self.view);
         })
     }
 
@@ -378,7 +378,7 @@ define_class! {
 
         #[unsafe(method(touchesBegan:withEvent:))]
         unsafe fn touchesBegan(&self, touches: &NSSet<UITouch>, _event: &UIEvent) {
-            self.becomeFirstResponder();
+            objc2_ui_kit::UIResponder::becomeFirstResponder(self);
             let (pos, taps) = touches
                 .iter()
                 .next()

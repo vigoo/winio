@@ -143,6 +143,7 @@ impl fmt::Debug for TreeViewShared {
 pub struct TreeView {
     handle: Widget,
     table: Retained<UITableView>,
+    #[allow(unused)]
     delegate: Retained<TreeViewDelegate>,
     shared: Rc<TreeViewShared>,
 }

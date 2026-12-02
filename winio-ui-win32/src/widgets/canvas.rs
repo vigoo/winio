@@ -43,10 +43,10 @@ use windows_sys::Win32::{
             DLGC_WANTTAB, DefWindowProcW, GA_ROOT, GetAncestor, GetClientRect, GetCursorPos,
             GetMessageTime, GetSystemMetrics, HCURSOR, HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_HAND,
             IDC_IBEAM, IDC_NO, IDC_SIZEALL, IDC_SIZENESW, IDC_SIZENS, IDC_SIZENWSE, IDC_SIZEWE,
-            LoadCursorW, RegisterClassExW, SM_CXDOUBLECLK, SM_CYDOUBLECLK, SPI_GETWHEELSCROLLCHARS,
-            SPI_GETWHEELSCROLLLINES, SetCursor, SystemParametersInfoW, WHEEL_DELTA,
-            WM_CAPTURECHANGED, WM_CHAR, WM_CONTEXTMENU, WM_ERASEBKGND, WM_GETDLGCODE, WM_KEYDOWN,
-            WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+            IsWindow, LoadCursorW, RegisterClassExW, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+            SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES, SetCursor, SystemParametersInfoW,
+            WHEEL_DELTA, WM_CAPTURECHANGED, WM_CHAR, WM_CONTEXTMENU, WM_ERASEBKGND, WM_GETDLGCODE,
+            WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
             WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
             WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
             WM_SETFOCUS, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN,
@@ -390,8 +390,13 @@ unsafe extern "system" fn canvas_wnd_proc(
                 click_count,
             ));
             if msg == WM_RBUTTONUP {
-                // Allow DefWindowProcW to synthesize WM_CONTEXTMENU on right-click.
-                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+                // Allow DefWindowProcW to synthesize WM_CONTEXTMENU on right-click,
+                // guarding against the callback having destroyed the window.
+                if unsafe { IsWindow(hwnd) != 0 } {
+                    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+                } else {
+                    0
+                }
             } else if is_xbtn {
                 1
             } else {
@@ -871,13 +876,16 @@ impl Canvas {
     pub fn context(&mut self) -> Result<DrawingContext<'_>> {
         unsafe {
             let size = self.handle.handle.size_l2d(self.handle.size()?);
-            loop {
-                match self.target.Resize(&D2D_SIZE_U {
-                    width: size.0 as u32,
-                    height: size.1 as u32,
-                }) {
+            let target_size = D2D_SIZE_U {
+                width: size.0.max(0) as u32,
+                height: size.1.max(0) as u32,
+            };
+            for attempt in 0..2 {
+                match self.target.Resize(&target_size) {
                     Ok(()) => break,
-                    Err(e) if e.code() == D2DERR_RECREATE_TARGET => self.handle_lost()?,
+                    Err(e) if attempt == 0 && e.code() == D2DERR_RECREATE_TARGET => {
+                        self.handle_lost()?;
+                    }
                     Err(e) => return Err(e),
                 }
             }

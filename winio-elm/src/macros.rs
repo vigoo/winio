@@ -250,7 +250,7 @@ macro_rules! try_join_update {
         Ok(false)
     };
     ($e:expr) => {
-        Ok($e.await?)
+        $e.await.map_err(std::convert::From::from)
     };
     ($($e:expr),+$(,)?) => {
         $crate::__try_join!($(

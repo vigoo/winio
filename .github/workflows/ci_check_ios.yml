@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -16,6 +17,7 @@ jobs:
   check:
     runs-on: ${{ matrix.setup.os }}
     strategy:
+      fail-fast: false
       matrix:
         toolchain: ['nightly']
         setup:
@@ -23,26 +25,30 @@ jobs:
             target: 'aarch64-apple-ios'
           - os: 'macos-15'
             target: 'aarch64-apple-ios-sim'
+        include:
+          - toolchain: 'stable'
+            setup:
+              os: 'macos-15'
+              target: 'aarch64-apple-ios-sim'
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
         run: rustup toolchain install ${{ matrix.toolchain }}
       - name: Setup target
         run: rustup +${{ matrix.toolchain }} target add ${{ matrix.setup.target }}
-      - name: Build on ${{ matrix.setup.os }} ${{ matrix.toolchain }} ${{ matrix.setup.target }}
+      - name: Check on ${{ matrix.setup.os }} ${{ matrix.toolchain }} ${{ matrix.setup.target }}
         shell: bash
         run: |
           set -ex
 
-          ARGS=("--features" "all")
+          BASE_ARGS=("--target" "${{ matrix.setup.target }}")
+          ALL_ARGS=("--features" "all" "--target" "${{ matrix.setup.target }}")
 
           # Add feature "nightly" if toolchain is nightly
           if [[ "${{ matrix.toolchain }}" == "nightly" ]]; then
-              ARGS+=("--features" "nightly")
-          fi
-          # Specify target if target is not empty
-          if [[ -n "${{ matrix.setup.target }}" ]]; then
-              ARGS+=("--target" "${{ matrix.setup.target }}")
+              BASE_ARGS+=("--features" "nightly")
+              ALL_ARGS+=("--features" "nightly")
           fi
 
-          cargo +${{ matrix.toolchain }} check --all-targets --workspace "${ARGS[@]}"
+          cargo +${{ matrix.toolchain }} clippy --all-targets --workspace "${BASE_ARGS[@]}"
+          cargo +${{ matrix.toolchain }} clippy --all-targets --workspace "${ALL_ARGS[@]}"

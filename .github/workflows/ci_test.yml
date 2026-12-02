@@ -7,6 +7,7 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -16,6 +17,7 @@ jobs:
   test:
     runs-on: ${{ matrix.setup.os }}
     strategy:
+      fail-fast: false
       matrix:
         toolchain: ['nightly']
         setup:
@@ -36,13 +38,17 @@ jobs:
             features: 'all,gtk'
             no_default_features: true
           - os: 'ubuntu-26.04'
-            # stub
+            # stub (runs headless_stub integration tests)
             deps: 'qtbase5-dev qtmultimedia5-dev qtwebengine5-dev libqt5opengl5-dev libgtk-4-dev libwebkitgtk-6.0-dev'
-            features: 'all'
+            features: 'all,stub'
             no_default_features: true
           - os: 'windows-latest'
-            # no features
+            # no features (win32)
             target: 'x86_64-pc-windows-msvc'
+          - os: 'windows-latest'
+            # all + x64 + win32
+            target: 'x86_64-pc-windows-msvc'
+            features: 'all,windows-dark-mode'
           - os: 'windows-latest'
             target: 'i686-pc-windows-msvc'
             # all + x86 + win32 + additional features
@@ -57,19 +63,51 @@ jobs:
             # all + gnullvm
             features: 'all'
           - os: 'windows-latest'
-            # stub
-            features: 'all'
+            # stub (runs headless_stub integration tests)
+            features: 'all,stub'
             no_default_features: true
           - os: 'macos-15'
           - os: 'macos-15'
             features: 'all'
           - os: 'macos-15'
-            # stub
-            features: 'all'
+            # stub (runs headless_stub integration tests)
+            features: 'all,stub'
             no_default_features: true
           - os: 'macos-15'
             target: 'aarch64-apple-ios-macabi'
             features: 'all'
+        include:
+          - toolchain: 'stable'
+            setup:
+              os: 'ubuntu-26.04'
+              features: 'all,qt'
+              deps: 'qt6-base-dev qt6-multimedia-dev qt6-webengine-dev libgtk-4-dev libwebkitgtk-6.0-dev liblayershellqtinterface-dev libwayland-dev'
+          - toolchain: 'stable'
+            setup:
+              os: 'ubuntu-26.04'
+              features: 'all,gtk'
+              no_default_features: true
+              deps: 'qtbase5-dev qtmultimedia5-dev qtwebengine5-dev libqt5opengl5-dev libgtk-4-dev libwebkitgtk-6.0-dev libgtk4-layer-shell-dev'
+          - toolchain: 'stable'
+            setup:
+              os: 'windows-latest'
+              target: 'x86_64-pc-windows-msvc'
+              features: 'all,windows-dark-mode'
+          - toolchain: 'stable'
+            setup:
+              os: 'windows-latest'
+              target: 'x86_64-pc-windows-msvc'
+              features: 'all,winui,windows-dark-mode,winui-enable-cbs,winui-webview-system,winui-content-dialog'
+              no_default_features: true
+          - toolchain: 'stable'
+            setup:
+              os: 'macos-15'
+              features: 'all'
+          - toolchain: 'stable'
+            setup:
+              os: 'macos-15'
+              features: 'all,stub'
+              no_default_features: true
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
@@ -93,6 +131,7 @@ jobs:
         run: |
           set -ex
 
+          ARGS=()
           # Add feature "nightly" if toolchain is nightly
           if [[ "${{ matrix.toolchain }}" == "nightly" ]]; then
               ARGS+=("--features" "nightly")

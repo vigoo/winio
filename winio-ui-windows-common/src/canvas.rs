@@ -1111,6 +1111,9 @@ impl DrawingImage {
         let d2d = d2d1_factory()?;
         let dwrite = dwrite_factory()?;
         let target = unsafe { d2d.CreateWicBitmapRenderTarget(wic, &prop)? };
+        unsafe {
+            target.BeginDraw();
+        }
         // The cached D2D bitmap no longer matches the WIC bitmap content.
         *self.cache.borrow_mut() = None;
         Ok(DrawingContext::new(
