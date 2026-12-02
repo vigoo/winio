@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
         run: |
-          rustup toolchain install ${{ matrix.toolchain }}
+          rustup toolchain install ${{ matrix.toolchain }} --component clippy
           rustup default ${{ matrix.toolchain }}
           rustup target add ${{ matrix.target }}
       - uses: taiki-e/install-action@v2

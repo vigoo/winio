@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
-        run: rustup toolchain install ${{ matrix.toolchain }}
+        run: rustup toolchain install ${{ matrix.toolchain }} --component clippy
       - name: Setup target
         run: rustup +${{ matrix.toolchain }} target add ${{ matrix.setup.target }}
       - name: Check on ${{ matrix.setup.os }} ${{ matrix.toolchain }} ${{ matrix.setup.target }}

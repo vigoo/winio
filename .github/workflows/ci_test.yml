@@ -111,7 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Setup Rust Toolchain
-        run: rustup toolchain install ${{ matrix.toolchain }}
+        run: rustup toolchain install ${{ matrix.toolchain }} --component clippy
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |

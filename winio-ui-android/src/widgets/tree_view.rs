@@ -213,7 +213,8 @@ impl TreeView {
             let widget = AListView::new(env, &act)?;
             widget.set_choice_mode(env, CHOICE_MODE_SINGLE)?;
 
-            let list = Arc::new(env.new_global_ref(JList::from(ArrayList::new(env)?))?);
+            let array_list = ArrayList::new(env)?;
+            let list = Arc::new(env.new_global_ref(JList::from(array_list))?);
             let adapter = ArrayAdapter::new(
                 env,
                 &act,

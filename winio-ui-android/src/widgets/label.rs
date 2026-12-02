@@ -31,7 +31,8 @@ impl Label {
             let inner = BaseWidget::new_with_env(env, parent.as_container(), widget)?;
             inner.set_gravity(env, gravity::CENTER_VERTICAL | gravity::LEFT)?;
             inner.set_single_line(env, true)?;
-            let default_colors = env.new_global_ref(inner.get_text_colors(env)?)?;
+            let text_colors = inner.get_text_colors(env)?;
+            let default_colors = env.new_global_ref(text_colors)?;
             Ok(Self {
                 inner,
                 trimming: TextTrimming::None,
