@@ -154,15 +154,17 @@ impl<'a, E> Grid<'a, E> {
             let measurement = child.child_measure()?;
             let preferred_size = measurement.preferred;
             let mut style = Style::default();
+            let h_margin = child.margin.horizontal();
+            let v_margin = child.margin.vertical();
             style.size.width = match child.width {
-                Some(w) => length(w as f32),
+                Some(w) => length((w + h_margin) as f32),
                 None => match child.halign {
                     HAlign::Stretch => auto(),
                     _ => length(preferred_size.width as f32),
                 },
             };
             style.size.height = match child.height {
-                Some(h) => length(h as f32),
+                Some(h) => length((h + v_margin) as f32),
                 None => match child.valign {
                     VAlign::Stretch => auto(),
                     _ => length(preferred_size.height as f32),
@@ -170,11 +172,11 @@ impl<'a, E> Grid<'a, E> {
             };
             let min_size = measurement.minimum;
             style.min_size.width = match child.min_width {
-                Some(w) => length(w as f32),
+                Some(w) => length((w + h_margin) as f32),
                 None => length(min_size.width as f32),
             };
             style.min_size.height = match child.min_height {
-                Some(h) => length(h as f32),
+                Some(h) => length((h + v_margin) as f32),
                 None => length(min_size.height as f32),
             };
             if matches!(child.valign, VAlign::Top | VAlign::Center) {

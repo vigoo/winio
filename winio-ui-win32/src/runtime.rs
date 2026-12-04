@@ -52,8 +52,8 @@ use windows_sys::{
 };
 use winio_ui_windows_common::{
     Backdrop, children_refresh_dark_mode, control_color_edit, control_color_link_label,
-    control_color_static, handle_wnd_proc, init_dark, is_dark_mode_allowed_for_app, syscall,
-    window_use_dark_mode,
+    control_color_static, dark_window_brush, handle_wnd_proc, init_dark,
+    is_dark_mode_allowed_for_app, syscall, window_use_dark_mode,
 };
 
 #[cfg(feature = "compio-compat")]
@@ -281,7 +281,10 @@ pub(crate) unsafe extern "system" fn window_proc(
             }
         },
         WM_CTLCOLORBTN if is_dark_mode_allowed_for_app() => {
-            return unsafe { GetStockObject(BLACK_BRUSH) as _ };
+            if let Ok(brush) = unsafe { background_brush(handle) } {
+                return brush as _;
+            }
+            return dark_window_brush() as _;
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
             if let Some(res) = unsafe { control_color_edit(handle, lparam as HWND, wparam as HDC) }
@@ -476,9 +479,10 @@ unsafe fn set_backdrop_impl(handle: HWND, backdrop: Backdrop) -> Result<()> {
 pub(crate) unsafe fn background_brush(handle: HWND) -> Result<HBRUSH> {
     unsafe {
         let backdrop = get_backdrop(GetAncestor(handle, GA_ROOT))?;
-        let black = !matches!(backdrop, Backdrop::None) || is_dark_mode_allowed_for_app();
-        let brush = if black {
+        let brush = if !matches!(backdrop, Backdrop::None) {
             GetStockObject(BLACK_BRUSH)
+        } else if is_dark_mode_allowed_for_app() {
+            dark_window_brush()
         } else {
             GetStockObject(WHITE_BRUSH)
         };

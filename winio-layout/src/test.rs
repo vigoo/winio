@@ -298,3 +298,44 @@ fn grid_sudoku() {
     c8.assert_size(50.0, 50.0);
     c9.assert_size(50.0, 50.0);
 }
+
+#[test]
+fn explicit_size_with_margin_preserves_widget_dimensions() {
+    use winio_primitive::Margin;
+
+    let mut grid_child = MockChild::new(Size::new(40.0, 20.0), Size::zero());
+    {
+        let mut grid = layout! {
+            Grid::from_str("1*", "auto").unwrap(),
+            grid_child => {
+                column: 0,
+                row: 0,
+                height: 28.0,
+                halign: HAlign::Stretch,
+                margin: Margin::new(8.0, 8.0, 8.0, 8.0),
+            }
+        };
+        grid.set_rect(Rect::new(Point::zero(), Size::new(200.0, 100.0)))
+            .unwrap();
+    }
+    grid_child.assert_loc(8.0, 8.0);
+    grid_child.assert_size(184.0, 28.0);
+
+    let mut stack_child = MockChild::new(Size::new(40.0, 20.0), Size::zero());
+    {
+        let mut stack = layout! {
+            StackPanel::new(Orient::Horizontal),
+            stack_child => {
+                width: 82.0,
+                height: 24.0,
+                valign: VAlign::Center,
+                margin: Margin::new(4.0, 10.0, 4.0, 0.0),
+            }
+        };
+        stack
+            .set_rect(Rect::new(Point::zero(), Size::new(200.0, 40.0)))
+            .unwrap();
+    }
+    stack_child.assert_loc(0.0, 8.0);
+    stack_child.assert_size(82.0, 24.0);
+}

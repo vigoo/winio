@@ -278,6 +278,66 @@ pub fn canvas_a11y_root(id: StubId) -> Option<accesskit::NodeId> {
     }
 }
 
+/// Snapshot of a node currently present in a stub `TreeView`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeNodeSnapshot {
+    /// Node identifier.
+    pub id: TreeNodeId,
+    /// Parent node identifier, or `None` for top-level nodes.
+    pub parent: Option<TreeNodeId>,
+    /// Display text of the node.
+    pub text: String,
+    /// Whether the node is currently expanded.
+    pub expanded: bool,
+}
+
+/// Return snapshots of all nodes currently in a stub `TreeView` in
+/// deterministic pre-order hierarchical traversal order.
+pub fn tree_nodes(id: StubId) -> Vec<TreeNodeSnapshot> {
+    fn collect_subtree(
+        tv: &crate::registry::TreeViewState,
+        nid: TreeNodeId,
+        out: &mut Vec<TreeNodeSnapshot>,
+    ) {
+        if let Some(n) = tv.nodes.get(&nid) {
+            out.push(TreeNodeSnapshot {
+                id: n.id,
+                parent: n.parent,
+                text: n.text.clone(),
+                expanded: n.expanded,
+            });
+            for &child in &n.children {
+                collect_subtree(tv, child, out);
+            }
+        }
+    }
+
+    let Some(rc) = registry::with_registry(|r| r.get_widget(id.0)) else {
+        return Vec::new();
+    };
+    let rec = rc.borrow();
+    match &rec.extra {
+        WidgetExtra::TreeView(tv) => {
+            let mut out = Vec::with_capacity(tv.nodes.len());
+            for &root in &tv.roots {
+                collect_subtree(tv, root, &mut out);
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Query the currently selected node in a stub `TreeView`.
+pub fn tree_selected(id: StubId) -> Option<TreeNodeId> {
+    let rc = registry::with_registry(|r| r.get_widget(id.0))?;
+    let rec = rc.borrow();
+    match &rec.extra {
+        WidgetExtra::TreeView(tv) => tv.selected,
+        _ => None,
+    }
+}
+
 /// Query the last node passed to `TreeView::scroll_to`.
 pub fn tree_last_scrolled_to(id: StubId) -> Option<TreeNodeId> {
     let rc = registry::with_registry(|r| r.get_widget(id.0))?;
