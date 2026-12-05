@@ -13,8 +13,8 @@ use windows_sys::Win32::{
     UI::{
         Controls::{WC_EDITW, WC_STATICW},
         WindowsAndMessaging::{
-            ChildWindowFromPoint, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW,
-            WS_EX_TRANSPARENT,
+            ChildWindowFromPoint, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetCursorPos,
+            GetWindowLongPtrW, WS_EX_TRANSPARENT,
         },
     },
 };
@@ -46,9 +46,9 @@ cfg_if::cfg_if! {
 #[allow(dead_code)]
 #[derive(Debug, PartialEq)]
 pub enum PreferredAppMode {
-    Default    = 0,
-    AllowDark  = 1,
-    ForceDark  = 2,
+    Default = 0,
+    AllowDark = 1,
+    ForceDark = 2,
     ForceLight = 3,
 }
 
@@ -71,9 +71,27 @@ unsafe fn u16_string_starts_with_ignore_case(s1: *const u16, s2: *const u16) -> 
 
 const WHITE: COLORREF = 0x00FFFFFF;
 const BLACK: COLORREF = 0x00000000;
+const DARK_WINDOW: COLORREF = 0x00202020;
 
 static EDIT_NORMAL_BACK: LazyLock<WinBrush> =
     LazyLock::new(|| WinBrush(unsafe { CreateSolidBrush(0x00212121) }));
+
+static DARK_WINDOW_BACK: LazyLock<WinBrush> =
+    LazyLock::new(|| WinBrush(unsafe { CreateSolidBrush(DARK_WINDOW) }));
+
+/// Returns the shared `#202020` solid brush used for standard dark-mode Win32
+/// window surfaces when no DWM Mica/Acrylic backdrop is active.
+pub fn dark_window_brush() -> HGDIOBJ {
+    DARK_WINDOW_BACK.0
+}
+
+fn use_mica_black_backdrop(hwnd: HWND) -> bool {
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    let target = if root.is_null() { hwnd } else { root };
+    unsafe { crate::get_backdrop(target) }
+        .map(|backdrop| !matches!(backdrop, crate::Backdrop::None))
+        .unwrap_or(false)
+}
 
 /// # Safety
 /// It should only be called inside an wndproc, and `hwnd` & `hdc` should be
@@ -81,6 +99,7 @@ static EDIT_NORMAL_BACK: LazyLock<WinBrush> =
 pub unsafe fn control_color_static(hwnd: HWND, hdc: HDC) -> LRESULT {
     unsafe {
         let dark = is_dark_mode_allowed_for_app();
+        let black_backdrop = use_mica_black_backdrop(hwnd);
 
         let mut class = [0u16; MAX_CLASS_NAME as usize];
         GetClassNameW(hwnd, class.as_mut_ptr(), MAX_CLASS_NAME);
@@ -91,13 +110,15 @@ pub unsafe fn control_color_static(hwnd: HWND, hdc: HDC) -> LRESULT {
         if dark {
             SetTextColor(hdc, WHITE);
             if !is_static {
-                SetBkColor(hdc, BLACK);
+                SetBkColor(hdc, if black_backdrop { BLACK } else { DARK_WINDOW });
             }
         }
         let res = if is_static {
             GetStockObject(NULL_BRUSH)
-        } else if dark {
+        } else if dark && black_backdrop {
             GetStockObject(BLACK_BRUSH)
+        } else if dark {
+            DARK_WINDOW_BACK.0
         } else {
             GetStockObject(WHITE_BRUSH)
         };
@@ -111,6 +132,7 @@ pub unsafe fn control_color_static(hwnd: HWND, hdc: HDC) -> LRESULT {
 pub unsafe fn control_color_link_label(hwnd: HWND, hdc: HDC) -> LRESULT {
     unsafe {
         let dark = is_dark_mode_allowed_for_app();
+        let black_backdrop = use_mica_black_backdrop(hwnd);
 
         let is_transparent = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT) != 0;
 
@@ -118,15 +140,17 @@ pub unsafe fn control_color_link_label(hwnd: HWND, hdc: HDC) -> LRESULT {
         if dark {
             SetTextColor(hdc, 0xFFFC96);
             if !is_transparent {
-                SetBkColor(hdc, BLACK);
+                SetBkColor(hdc, if black_backdrop { BLACK } else { DARK_WINDOW });
             }
         } else {
             SetTextColor(hdc, 0xCC6600);
         }
         let res = if is_transparent {
             GetStockObject(NULL_BRUSH)
-        } else if dark {
+        } else if dark && black_backdrop {
             GetStockObject(BLACK_BRUSH)
+        } else if dark {
+            DARK_WINDOW_BACK.0
         } else {
             GetStockObject(WHITE_BRUSH)
         };

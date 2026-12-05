@@ -7,7 +7,7 @@ use objc2::{
 };
 use objc2_foundation::{MainThreadMarker, NSDictionary, NSObject, NSString, NSURL};
 use objc2_ui_kit::{
-    UIApplication, UIButton, UIButtonType, UIControlEvents, UIControlState, UIFont,
+    UIApplication, UIButton, UIButtonType, UIColor, UIControlEvents, UIControlState, UIFont,
 };
 use winio_callback::Callback;
 use winio_handle::AsContainer;
@@ -105,6 +105,24 @@ impl Button {
         .flatten()
     }
 
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        catch(|| match style {
+            winio_primitive::ButtonStyle::Standard => {
+                self.view.setBackgroundColor(None);
+            }
+            winio_primitive::ButtonStyle::Tool => {
+                self.view.setBackgroundColor(Some(&UIColor::clearColor()));
+            }
+            winio_primitive::ButtonStyle::Compact
+            | winio_primitive::ButtonStyle::SegmentLeft
+            | winio_primitive::ButtonStyle::SegmentMiddle
+            | winio_primitive::ButtonStyle::SegmentRight => {
+                let bg = UIColor::colorWithRed_green_blue_alpha(0.5, 0.5, 0.5, 0.14);
+                self.view.setBackgroundColor(Some(&bg));
+            }
+        })
+    }
+
     pub async fn wait_click(&self) {
         self.delegate.ivars().action.wait().await
     }
@@ -124,6 +142,8 @@ impl ToggleButton {
         catch(|| handle.view.setChangesSelectionAsPrimaryAction(true))?;
         Ok(Self { handle })
     }
+
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()>;
 
     pub fn is_visible(&self) -> Result<bool>;
 

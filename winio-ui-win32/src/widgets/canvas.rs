@@ -18,19 +18,25 @@ use windows::Win32::{
     Graphics::{
         Direct2D::{
             Common::{D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT},
-            D2D1_FEATURE_LEVEL_DEFAULT, D2D1_HWND_RENDER_TARGET_PROPERTIES,
-            D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES,
-            D2D1_RENDER_TARGET_TYPE_HARDWARE, D2D1_RENDER_TARGET_USAGE_NONE, ID2D1HwndRenderTarget,
+            D2D1_DC_INITIALIZE_MODE, D2D1_DC_INITIALIZE_MODE_COPY, D2D1_FEATURE_LEVEL_DEFAULT,
+            D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_PRESENT_OPTIONS_NONE,
+            D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_HARDWARE,
+            D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE, D2D1_RENDER_TARGET_USAGE_NONE,
+            ID2D1GdiInteropRenderTarget, ID2D1GdiInteropRenderTarget_Vtbl, ID2D1HwndRenderTarget,
             ID2D1RenderTarget,
         },
         Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
     },
 };
+use windows_core::Interface as _;
 #[cfg(feature = "accessibility")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP, WM_GETOBJECT};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::ScreenToClient,
+    Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, HBITMAP, HDC,
+        HGDIOBJ, SRCCOPY, ScreenToClient, SelectObject,
+    },
     UI::{
         Controls::WM_MOUSELEAVE,
         Input::KeyboardAndMouse::{
@@ -48,9 +54,10 @@ use windows_sys::Win32::{
             WHEEL_DELTA, WM_CAPTURECHANGED, WM_CHAR, WM_CONTEXTMENU, WM_ERASEBKGND, WM_GETDLGCODE,
             WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
             WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-            WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
-            WM_SETFOCUS, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN,
-            WM_XBUTTONUP, WNDCLASSEXW, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WindowFromPoint,
+            WM_MOUSEWHEEL, WM_PRINTCLIENT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_SETCURSOR, WM_SETFOCUS, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDBLCLK,
+            WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
+            WindowFromPoint,
         },
     },
 };
@@ -288,9 +295,124 @@ struct CanvasState {
     last_click_button: Cell<Option<MouseButton>>,
     last_click_pos: Cell<(i32, i32)>,
     click_count: Cell<u8>,
+    capture_bitmap: Cell<HBITMAP>,
+    capture_size: Cell<(i32, i32)>,
+}
+
+impl Drop for CanvasState {
+    fn drop(&mut self) {
+        let bmp = self.capture_bitmap.replace(null_mut());
+        if !bmp.is_null() {
+            unsafe {
+                DeleteObject(bmp as HGDIOBJ);
+            }
+        }
+    }
 }
 
 impl CanvasState {
+    fn clear_capture_snapshot(&self) {
+        let bmp = self.capture_bitmap.replace(null_mut());
+        if !bmp.is_null() {
+            unsafe {
+                DeleteObject(bmp as HGDIOBJ);
+            }
+        }
+        self.capture_size.set((0, 0));
+    }
+
+    fn update_capture_snapshot(&self, target: &ID2D1RenderTarget) {
+        if !winio_ui_windows_common::canvas_capture_enabled() {
+            return;
+        }
+        let Ok(interop) = target.cast::<ID2D1GdiInteropRenderTarget>() else {
+            return;
+        };
+        let pixel_size = unsafe { target.GetPixelSize() };
+        let w = pixel_size.width as i32;
+        let h = pixel_size.height as i32;
+        if w <= 0 || h <= 0 {
+            self.clear_capture_snapshot();
+            return;
+        }
+        // `winio-windows-subset` exposes `GetDC` as raw vtable slot 3 on
+        // `ID2D1GdiInteropRenderTarget` (`IUnknown` = 3 slots, `GetDC`, `ReleaseDC`).
+        const {
+            assert!(size_of::<ID2D1GdiInteropRenderTarget_Vtbl>() == 5 * size_of::<usize>());
+        }
+        type GetDcFn = unsafe extern "system" fn(
+            *mut core::ffi::c_void,
+            D2D1_DC_INITIALIZE_MODE,
+            *mut HDC,
+        ) -> windows_core::HRESULT;
+        let mut d2d_dc: HDC = null_mut();
+        let hr = unsafe {
+            let vtable = windows_core::Interface::vtable(&interop);
+            let fn_addr = *((vtable as *const _ as *const usize).add(3));
+            if fn_addr == 0 {
+                return;
+            }
+            let get_dc: GetDcFn = std::mem::transmute::<usize, GetDcFn>(fn_addr);
+            get_dc(
+                windows_core::Interface::as_raw(&interop),
+                D2D1_DC_INITIALIZE_MODE_COPY,
+                &mut d2d_dc,
+            )
+        };
+        if hr.is_err() || d2d_dc.is_null() {
+            return;
+        }
+        unsafe {
+            let mem_dc = CreateCompatibleDC(d2d_dc);
+            if !mem_dc.is_null() {
+                let mut bmp = self.capture_bitmap.get();
+                if bmp.is_null() || self.capture_size.get() != (w, h) {
+                    if !bmp.is_null() {
+                        DeleteObject(bmp as HGDIOBJ);
+                    }
+                    bmp = CreateCompatibleBitmap(d2d_dc, w, h);
+                    self.capture_bitmap.set(bmp);
+                    self.capture_size.set((w, h));
+                }
+                if !bmp.is_null() {
+                    let old = SelectObject(mem_dc, bmp as HGDIOBJ);
+                    BitBlt(mem_dc, 0, 0, w, h, d2d_dc, 0, 0, SRCCOPY);
+                    if !old.is_null() {
+                        SelectObject(mem_dc, old);
+                    }
+                }
+                DeleteDC(mem_dc);
+            }
+            let empty_update = windows::Win32::Foundation::RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let _ = interop.ReleaseDC(Some(&empty_update));
+        }
+    }
+
+    fn paint_capture_snapshot(&self, dst_dc: HDC) -> bool {
+        let bmp = self.capture_bitmap.get();
+        let (w, h) = self.capture_size.get();
+        if bmp.is_null() || dst_dc.is_null() || w <= 0 || h <= 0 {
+            return false;
+        }
+        unsafe {
+            let mem_dc = CreateCompatibleDC(dst_dc);
+            if mem_dc.is_null() {
+                return false;
+            }
+            let old = SelectObject(mem_dc, bmp as HGDIOBJ);
+            let ok = BitBlt(dst_dc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY) != 0;
+            if !old.is_null() {
+                SelectObject(mem_dc, old);
+            }
+            DeleteDC(mem_dc);
+            ok
+        }
+    }
     fn next_click_count(&self, button: MouseButton, pos: (i32, i32), is_dblclk: bool) -> u8 {
         let now = unsafe { GetMessageTime() as u32 };
         let dbl_time = unsafe { GetDoubleClickTime() };
@@ -340,6 +462,20 @@ unsafe extern "system" fn canvas_wnd_proc(
     let state = unsafe { Rc::from_raw(state) };
     match msg {
         WM_ERASEBKGND => 1,
+        WM_PRINTCLIENT => {
+            if state.paint_capture_snapshot(wparam as HDC) {
+                0
+            } else {
+                unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+            }
+        }
+        m if m == winio_ui_windows_common::canvas_capture_message() && m != 0 => {
+            if state.paint_capture_snapshot(wparam as HDC) {
+                1
+            } else {
+                0
+            }
+        }
         WM_GETDLGCODE => {
             (DLGC_WANTALLKEYS | DLGC_WANTARROWS | DLGC_WANTCHARS | DLGC_WANTTAB) as LRESULT
         }
@@ -807,7 +943,12 @@ fn unpack_lparam_point(lparam: LPARAM) -> (i32, i32) {
 winio_handle::impl_as_widget!(CanvasImpl, handle);
 
 fn create_target(handle: HWND) -> Result<ID2D1HwndRenderTarget> {
-    unsafe {
+    let hwnd_props = D2D1_HWND_RENDER_TARGET_PROPERTIES {
+        hwnd: handle,
+        pixelSize: D2D_SIZE_U::default(),
+        presentOptions: D2D1_PRESENT_OPTIONS_NONE,
+    };
+    let make = |usage| unsafe {
         d2d1_factory()?.CreateHwndRenderTarget(
             &D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_HARDWARE,
@@ -817,16 +958,13 @@ fn create_target(handle: HWND) -> Result<ID2D1HwndRenderTarget> {
                 },
                 dpiX: 0.0,
                 dpiY: 0.0,
-                usage: D2D1_RENDER_TARGET_USAGE_NONE,
+                usage,
                 minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
             },
-            &D2D1_HWND_RENDER_TARGET_PROPERTIES {
-                hwnd: handle,
-                pixelSize: D2D_SIZE_U::default(),
-                presentOptions: D2D1_PRESENT_OPTIONS_NONE,
-            },
+            &hwnd_props,
         )
-    }
+    };
+    make(D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE).or_else(|_| make(D2D1_RENDER_TARGET_USAGE_NONE))
 }
 
 #[derive(Debug)]
@@ -895,10 +1033,11 @@ impl Canvas {
             let clear_color = if !matches!(parent_backdrop, Backdrop::None) {
                 None
             } else if is_dark_mode_allowed_for_app() {
+                const DARK: f32 = 32.0 / 255.0;
                 Some(D2D1_COLOR_F {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
+                    r: DARK,
+                    g: DARK,
+                    b: DARK,
                     a: 1.0,
                 })
             } else {
@@ -921,6 +1060,7 @@ impl Canvas {
     }
 
     fn handle_lost(&mut self) -> Result<()> {
+        self.handle.state.clear_capture_snapshot();
         self.target = create_target(self.handle.as_widget().as_win32())?;
         Ok(())
     }
@@ -993,6 +1133,7 @@ winio_handle::impl_as_widget!(Canvas, handle);
 
 impl ContextOwner for Canvas {
     fn end_draw(&mut self, target: &ID2D1RenderTarget) -> Result<()> {
+        self.handle.state.update_capture_snapshot(target);
         unsafe {
             match target.EndDraw(None, None).ok() {
                 Ok(()) => Ok(()),

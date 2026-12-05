@@ -192,6 +192,10 @@ impl Window {
         Ok(())
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        grab_gtk_window_png(&self.window, path)
+    }
+
     pub async fn wait_size(&self) {
         self.on_size.wait().await
     }
@@ -327,4 +331,43 @@ impl AsContainer for View {
     fn as_container(&self) -> BorrowedContainer<'_> {
         BorrowedContainer::gtk(&self.fixed)
     }
+}
+
+pub(crate) fn grab_gtk_window_png(window: &gtk4::Window, path: &std::path::Path) -> Result<bool> {
+    if !window.is_visible() {
+        return Ok(false);
+    }
+    let w = window.width();
+    let h = window.height();
+    if w <= 0 || h <= 0 {
+        return Ok(false);
+    }
+    let paintable = gtk4::WidgetPaintable::new(Some(window));
+    let snapshot = gtk4::Snapshot::new();
+    paintable.snapshot(&snapshot, f64::from(w), f64::from(h));
+    let Some(node) = snapshot.to_node() else {
+        return Ok(false);
+    };
+    let Some(renderer) = window.renderer() else {
+        return Ok(false);
+    };
+    let bounds = gtk4::graphene::Rect::new(0.0, 0.0, w as f32, h as f32);
+    let texture = renderer.render_texture(&node, Some(&bounds));
+    texture.save_to_png(path)?;
+    Ok(true)
+}
+
+pub fn app_grab_active_dialog_png(path: &std::path::Path) -> Result<bool> {
+    let toplevels = gtk4::Window::toplevels();
+    let count = toplevels.n_items();
+    for i in (0..count).rev() {
+        if let Some(obj) = toplevels.item(i)
+            && let Ok(win) = obj.downcast::<gtk4::Window>()
+            && win.is_visible()
+            && (win.is_modal() || win.transient_for().is_some())
+        {
+            return grab_gtk_window_png(&win, path);
+        }
+    }
+    Ok(false)
 }

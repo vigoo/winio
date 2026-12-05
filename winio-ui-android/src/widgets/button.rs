@@ -9,7 +9,7 @@ use jni::{
 use jni_min_helper::DynamicProxy;
 use winio_callback::SyncCallback;
 use winio_handle::{AsContainer, AsWidget, BorrowedWidget, impl_as_widget};
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{ButtonStyle, Measurement, Point, Size};
 
 use crate::{
     BaseWidget, Image, JCharSequenceExt, Result, current_activity,
@@ -116,6 +116,31 @@ where
     pub fn tooltip(&self) -> Result<String>;
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()> {
+        let density = crate::platform::dpi::display_density()?;
+        let dp = |v: f32| (v * density).round() as i32;
+        vm_exec(|env| {
+            let view = self.inner.as_view();
+            match style {
+                ButtonStyle::Standard => {
+                    view.set_padding(env, dp(12.0), dp(6.0), dp(12.0), dp(6.0))?;
+                }
+                ButtonStyle::Tool => {
+                    view.set_background_color(env, 0x0000_0000)?;
+                    view.set_padding(env, dp(6.0), dp(4.0), dp(6.0), dp(4.0))?;
+                }
+                ButtonStyle::Compact
+                | ButtonStyle::SegmentLeft
+                | ButtonStyle::SegmentMiddle
+                | ButtonStyle::SegmentRight => {
+                    view.set_background_color(env, 0x2480_8080_u32 as i32)?;
+                    view.set_padding(env, dp(8.0), dp(4.0), dp(8.0), dp(4.0))?;
+                }
+            }
+            Ok(())
+        })
+    }
 
     pub async fn wait_click(&self) {
         self.on_click.wait().await;
@@ -233,6 +258,8 @@ impl Button {
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()>;
+
     pub fn text(&self) -> Result<String>;
 
     pub fn set_text(&mut self, text: impl AsRef<str>) -> Result<()>;
@@ -296,6 +323,8 @@ impl ToggleButton {
     pub fn tooltip(&self) -> Result<String>;
 
     pub fn set_tooltip(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()>;
 
     pub fn text(&self) -> Result<String>;
 

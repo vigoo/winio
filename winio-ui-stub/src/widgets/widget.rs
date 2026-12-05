@@ -77,7 +77,20 @@ impl Widget {
                 }
             }
         };
-        Ok(Measurement::new(default_size, default_size))
+        let min_size = match rec.kind {
+            WidgetKind::Canvas
+            | WidgetKind::WgpuCanvas
+            | WidgetKind::Picture
+            | WidgetKind::Splitter
+            | WidgetKind::ScrollView
+            | WidgetKind::TabView
+            | WidgetKind::GroupBox
+            | WidgetKind::TreeView
+            | WidgetKind::ListBox
+            | WidgetKind::TextBox => Size::zero(),
+            _ => default_size,
+        };
+        Ok(Measurement::new(default_size, min_size))
     }
 
     pub fn loc(&self) -> Result<Point> {

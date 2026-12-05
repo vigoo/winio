@@ -209,6 +209,53 @@ impl App {
     pub fn block_on_with_runtime<F: Future>(&self, runtime: Runtime, future: F) -> F::Output {
         self.block_on_with_runtime_impl(runtime, future)
     }
+
+    /// Render the currently active/visible modal dialog directly to a PNG file.
+    ///
+    /// Returns `Ok(true)` if an active visible dialog was found and captured to
+    /// `path`, or `Ok(false)` if no dialog is visible or capture is
+    /// unavailable.
+    ///
+    /// ## Platform specific
+    ///
+    /// * Qt: Captures `QApplication::activeModalWidget()` or the topmost
+    ///   visible `QDialog`.
+    /// * GTK: Captures the topmost visible modal or transient `GtkWindow`.
+    /// * Win32 / WinUI: Captures the topmost visible dialog `HWND`.
+    /// * AppKit: Captures `NSApplication.modalWindow` or the topmost visible
+    ///   `Dialog` window.
+    /// * UIKit / Android / Stub: Returns `Ok(false)`.
+    pub fn grab_active_dialog_png(path: impl AsRef<std::path::Path>) -> sys::Result<bool> {
+        crate::sys::app_grab_active_dialog_png(path.as_ref())
+    }
+
+    /// Enables opt-in off-screen capture backing on backends that need it
+    /// (currently Win32 hardware Direct2D `Canvas` widgets) so the very first
+    /// [`Window::grab_png`](crate::widgets::Window::grab_png) /
+    /// [`App::grab_active_dialog_png`] call includes rendered canvas contents.
+    ///
+    /// No-op on backends whose native capture APIs already include canvases.
+    pub fn enable_window_capture() {
+        #[cfg(windows)]
+        winio_ui_windows_common::enable_canvas_capture();
+    }
+
+    /// Raises a child widget to the top of its parent's sibling Z-order on
+    /// backends where newly created child windows default to the bottom of the
+    /// Z-order (Win32). Use this selectively for floating overlay widgets so
+    /// normal sibling Tab order is preserved.
+    ///
+    /// No-op on backends where later-created siblings already paint on top.
+    pub fn raise_widget(widget: impl winio_handle::AsWidget) {
+        #[cfg(all(windows, feature = "win32"))]
+        unsafe {
+            winio_ui_windows_common::raise_hwnd(widget.as_widget().as_win32());
+        }
+        #[cfg(not(all(windows, feature = "win32")))]
+        {
+            let _ = widget;
+        }
+    }
 }
 
 #[cfg(target_os = "android")]

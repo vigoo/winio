@@ -2,7 +2,8 @@ use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender, Prop, PropSource, Radio, RadioEvent};
 use winio_handle::BorrowedContainer;
 use winio_primitive::{
-    Enable, Failable, Layoutable, Measurement, Point, Rect, Size, TextWidget, ToolTip, Visible,
+    ButtonStyle, Enable, Failable, Layoutable, Measurement, Point, Rect, Size, TextWidget, ToolTip,
+    Visible,
 };
 
 use crate::{
@@ -45,6 +46,14 @@ impl ToggleButton {
     /// Set the icon of the toggle button, or pass `None` to clear it.
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
         self.widget.set_icon(icon.map(|icon| &icon.0))
+    }
+
+    /// Set the visual presentation style of the toggle button.
+    ///
+    /// See [`Button::set_style`](crate::widgets::Button::set_style) for
+    /// platform-specific rendering details.
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()> {
+        self.widget.set_style(style)
     }
 
     /// Whether the toggle button is currently checked (pressed).
@@ -119,6 +128,8 @@ pub enum ToggleButtonMessage {
     SetVisible(bool),
     /// Set the tooltip.
     SetTooltip(String),
+    /// Set the visual presentation style.
+    SetStyle(ButtonStyle),
 }
 
 impl Component for ToggleButton {
@@ -178,6 +189,10 @@ impl Component for ToggleButton {
             ToggleButtonMessage::SetTooltip(tooltip) => {
                 self.set_tooltip(tooltip)?;
                 Ok(false)
+            }
+            ToggleButtonMessage::SetStyle(style) => {
+                self.set_style(style)?;
+                Ok(true)
             }
         }
     }

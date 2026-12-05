@@ -17,6 +17,7 @@ use crate::{
     BaseWidget, Error, Result, current_activity,
     java::{
         android::{
+            graphics::{Bitmap, BitmapConfig, Canvas as ACanvas},
             view::{
                 MeasureSpec, View as AView, ViewOnLayoutChangeListener, WindowInsetsType, gravity,
                 measure_spec, visibility,
@@ -213,6 +214,47 @@ impl Window {
 
     pub fn set_text(&mut self, _text: impl AsRef<str>) -> Result<()> {
         Ok(())
+    }
+
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        let pixels = vm_exec(|env| -> Result<Option<(u32, u32, Vec<i32>)>> {
+            let view = self.inner.as_view();
+            if view.get_visibility(env)? != visibility::VISIBLE {
+                return Ok(None);
+            }
+            let w = view.get_width(env)?;
+            let h = view.get_height(env)?;
+            if w <= 0 || h <= 0 {
+                return Ok(None);
+            }
+            let cfg = BitmapConfig::ARGB_8888(env)?;
+            let bitmap = Bitmap::create_bitmap(env, w, h, &cfg)?;
+            let canvas = ACanvas::new(env, &bitmap)?;
+            view.draw(env, &canvas)?;
+            let count = (w as usize).saturating_mul(h as usize);
+            let jarr = env.new_int_array(count)?;
+            bitmap.get_pixels(env, &jarr, 0, w, 0, 0, w, h)?;
+            let mut argb = vec![0i32; count];
+            jarr.get_region(env, 0, &mut argb)?;
+            Ok(Some((w as u32, h as u32, argb)))
+        })?;
+        let Some((w, h, argb)) = pixels else {
+            return Ok(false);
+        };
+        let mut rgba = Vec::with_capacity(argb.len() * 4);
+        for px in argb {
+            let px = px as u32;
+            rgba.push(((px >> 16) & 0xFF) as u8);
+            rgba.push(((px >> 8) & 0xFF) as u8);
+            rgba.push((px & 0xFF) as u8);
+            rgba.push(((px >> 24) & 0xFF) as u8);
+        }
+        let Some(img) = image::RgbaImage::from_raw(w, h, rgba) else {
+            return Ok(false);
+        };
+        img.save_with_format(path, image::ImageFormat::Png)
+            .map_err(std::io::Error::other)?;
+        Ok(true)
     }
 
     pub async fn wait_close(&self) {

@@ -11,8 +11,8 @@ mod canvas;
 pub use canvas::*;
 
 mod widget;
-pub use widget::View;
 pub(crate) use widget::*;
+pub use widget::{View, app_grab_active_dialog_png};
 
 mod button;
 pub use button::*;

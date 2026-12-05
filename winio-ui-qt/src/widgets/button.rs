@@ -4,7 +4,7 @@ use cxx::{ExternType, UniquePtr, memory::UniquePtrTarget, type_id};
 use inherit_methods_macro::inherit_methods;
 use winio_callback::Callback;
 use winio_handle::AsContainer;
-use winio_primitive::{Measurement, Point, Size};
+use winio_primitive::{ButtonStyle, Measurement, Point, Size};
 
 use crate::{
     GlobalRuntime, Image, Result,
@@ -119,6 +119,11 @@ impl Button {
         let widget = unsafe { ffi::new_push_button(parent.as_container().as_qt()) }?;
         Self::new_impl(widget)
     }
+
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()> {
+        ffi::push_button_set_style(self.widget.pin_mut(), style as u8)?;
+        Ok(())
+    }
 }
 
 #[derive(Debug)]
@@ -162,6 +167,10 @@ impl ToggleButton {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
+
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()> {
+        self.inner.set_style(style)
+    }
 
     pub fn is_checked(&self) -> Result<bool> {
         Ok(static_cast::<ffi::QAbstractButton>(self.inner.widget.as_ref()).isChecked()?)
@@ -262,6 +271,8 @@ mod ffi {
         unsafe fn new_toggle_button(parent: *mut QWidget) -> Result<UniquePtr<QPushButton>>;
         unsafe fn new_check_box(parent: *mut QWidget) -> Result<UniquePtr<QCheckBox>>;
         unsafe fn new_radio_button(parent: *mut QWidget) -> Result<UniquePtr<QRadioButton>>;
+
+        fn push_button_set_style(w: Pin<&mut QPushButton>, style: u8) -> Result<()>;
 
         unsafe fn push_button_connect_clicked(
             w: Pin<&mut QAbstractButton>,

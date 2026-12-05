@@ -96,6 +96,21 @@ impl Button {
         .flatten()
     }
 
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        catch(|| {
+            let (bezel, hover_only) = match style {
+                winio_primitive::ButtonStyle::Standard => (NSBezelStyle::FlexiblePush, false),
+                winio_primitive::ButtonStyle::Tool => (NSBezelStyle::AccessoryBar, true),
+                winio_primitive::ButtonStyle::Compact
+                | winio_primitive::ButtonStyle::SegmentLeft
+                | winio_primitive::ButtonStyle::SegmentMiddle
+                | winio_primitive::ButtonStyle::SegmentRight => (NSBezelStyle::AccessoryBar, false),
+            };
+            self.view.setBezelStyle(bezel);
+            self.view.setShowsBorderOnlyWhileMouseInside(hover_only);
+        })
+    }
+
     pub async fn wait_click(&self) {
         self.delegate.ivars().action.wait().await
     }
@@ -146,6 +161,8 @@ impl ToggleButton {
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()>;
+
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()>;
 
     pub fn is_checked(&self) -> Result<bool> {
         catch(|| self.handle.view.state() == NSControlStateValueOn)

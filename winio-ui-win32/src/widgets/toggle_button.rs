@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     },
 };
 use winio_handle::{AsContainer, AsWidget};
-use winio_primitive::{Margin, Measurement, Point, Size};
+use winio_primitive::{ButtonStyle, Margin, Measurement, Point, Size};
 
 use crate::{
     Image, Result,
@@ -24,13 +24,14 @@ use crate::{
         theme::Theme,
     },
     runtime::WindowMessageCommand,
-    widgets::{Widget, edge},
+    widgets::{Widget, clear_hwnd_button_style, compact_button_size, edge, set_hwnd_button_style},
 };
 
 #[derive(Debug)]
 pub struct ToggleButton {
     handle: Widget,
     bs_icon: bool,
+    style: ButtonStyle,
 }
 
 const fn toggle_button_style(icon: bool) -> u32 {
@@ -54,6 +55,7 @@ impl ToggleButton {
         Ok(Self {
             handle,
             bs_icon: false,
+            style: ButtonStyle::Standard,
         })
     }
 
@@ -67,6 +69,9 @@ impl ToggleButton {
 
     fn preferred_size(&self) -> Result<Size> {
         let hwnd = self.handle.as_widget().as_win32();
+        if self.style != ButtonStyle::Standard {
+            return compact_button_size(&self.handle, hwnd, self.style);
+        }
         let mut size = SIZE { cx: 0, cy: 0 };
         if self
             .handle
@@ -135,6 +140,12 @@ impl ToggleButton {
         self.handle.invalidate(true)
     }
 
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()> {
+        self.style = style;
+        set_hwnd_button_style(self.handle.as_widget().as_win32(), style);
+        self.handle.invalidate(true)
+    }
+
     fn is_checked_impl(&self) -> bool {
         self.handle.send_message(BM_GETCHECK, 0, 0) == BST_CHECKED as _
     }
@@ -189,6 +200,8 @@ impl ToggleButton {
             )?;
         }
         clear_hwnd_icon(old_hwnd);
+        clear_hwnd_button_style(old_hwnd);
+        set_hwnd_button_style(new_handle.as_widget().as_win32(), self.style);
         self.handle = new_handle;
         self.bs_icon = icon;
         Ok(())
@@ -210,6 +223,8 @@ winio_handle::impl_as_widget!(ToggleButton, handle);
 
 impl Drop for ToggleButton {
     fn drop(&mut self) {
-        clear_hwnd_icon(self.handle.as_widget().as_win32());
+        let hwnd = self.handle.as_widget().as_win32();
+        clear_hwnd_icon(hwnd);
+        clear_hwnd_button_style(hwnd);
     }
 }

@@ -21,8 +21,8 @@ use windows_sys::Win32::{
             SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
             SetWindowTextW, ShowWindow, USER_DEFAULT_SCREEN_DPI, WM_CLOSE, WM_DPICHANGED, WM_MOVE,
             WM_SETICON, WM_SETTINGCHANGE, WM_SIZE, WM_THEMECHANGED, WM_WINDOWPOSCHANGED,
-            WNDCLASSEXW, WS_CHILDWINDOW, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_EX_TRANSPARENT,
-            WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+            WNDCLASSEXW, WS_CHILD, WS_CHILDWINDOW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS,
+            WS_EX_CONTROLPARENT, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
         },
     },
 };
@@ -85,12 +85,18 @@ pub(crate) struct Widget(OwnedWindow);
 
 impl Widget {
     pub fn new(class_name: *const u16, style: u32, ex_style: u32, parent: HWND) -> Result<Self> {
+        let is_child = !parent.is_null() && (style & WS_CHILD) != 0;
+        let effective_style = if is_child {
+            style | WS_CLIPSIBLINGS
+        } else {
+            style
+        };
         let handle = unsafe {
             CreateWindowExW(
                 ex_style,
                 class_name,
                 null(),
-                style,
+                effective_style,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
@@ -518,6 +524,10 @@ impl Window {
     pub fn text(&self) -> Result<String>;
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
+
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        unsafe { winio_ui_windows_common::grab_hwnd_png(self.as_window().as_win32(), path) }
+    }
 
     pub fn style(&self) -> Result<u32>;
 

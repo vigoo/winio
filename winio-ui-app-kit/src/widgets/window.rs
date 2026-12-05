@@ -6,13 +6,13 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSControl, NSScreen, NSView,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBitmapImageFileType, NSControl, NSScreen,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView, NSWindow, NSWindowDelegate, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSDistributedNotificationCenter, NSNotification, NSObject, NSObjectProtocol,
-    NSPoint, NSRect, NSSize, NSString, ns_string,
+    MainThreadMarker, NSDictionary, NSDistributedNotificationCenter, NSNotification, NSObject,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string,
 };
 use winio_callback::Callback;
 use winio_handle::{
@@ -160,6 +160,10 @@ impl Window {
         catch(|| self.wnd.setTitle(&NSString::from_str(s.as_ref())))
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        grab_nswindow_png(&self.wnd, path)
+    }
+
     pub fn vibrancy(&self) -> Result<Option<Vibrancy>> {
         Ok(self.vibrancy)
     }
@@ -305,6 +309,30 @@ impl WindowDelegate {
     pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         unsafe { msg_send![mtm.alloc::<Self>(), init] }
     }
+}
+
+pub(crate) fn grab_nswindow_png(wnd: &NSWindow, path: &std::path::Path) -> Result<bool> {
+    let bytes = catch(|| -> Option<Vec<u8>> {
+        if !wnd.isVisible() {
+            return None;
+        }
+        let view = wnd.contentView()?;
+        let bounds = view.bounds();
+        if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
+            return None;
+        }
+        let rep = view.bitmapImageRepForCachingDisplayInRect(bounds)?;
+        view.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+        let empty = NSDictionary::new();
+        let data =
+            unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &empty) }?;
+        Some(data.to_vec())
+    })?;
+    let Some(bytes) = bytes else {
+        return Ok(false);
+    };
+    std::fs::write(path, bytes)?;
+    Ok(true)
 }
 
 #[derive(Debug)]

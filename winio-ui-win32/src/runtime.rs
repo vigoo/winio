@@ -43,8 +43,8 @@ use windows_sys::{
                 MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
                 SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, TranslateAcceleratorW,
                 TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_COMMAND, WM_CTLCOLORBTN,
-                WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_NOTIFY,
-                WM_SETFONT, WM_SETTINGCHANGE,
+                WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM,
+                WM_MEASUREITEM, WM_NOTIFY, WM_SETFONT, WM_SETTINGCHANGE,
             },
         },
     },
@@ -52,8 +52,8 @@ use windows_sys::{
 };
 use winio_ui_windows_common::{
     Backdrop, children_refresh_dark_mode, control_color_edit, control_color_link_label,
-    control_color_static, handle_wnd_proc, init_dark, is_dark_mode_allowed_for_app, syscall,
-    window_use_dark_mode,
+    control_color_static, dark_window_brush, handle_wnd_proc, init_dark,
+    is_dark_mode_allowed_for_app, syscall, window_use_dark_mode,
 };
 
 #[cfg(feature = "compio-compat")]
@@ -281,11 +281,29 @@ pub(crate) unsafe extern "system" fn window_proc(
             }
         },
         WM_CTLCOLORBTN if is_dark_mode_allowed_for_app() => {
-            return unsafe { GetStockObject(BLACK_BRUSH) as _ };
+            if let Ok(brush) = unsafe { background_brush(handle) } {
+                return brush as _;
+            }
+            return dark_window_brush() as _;
         }
         WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
             if let Some(res) = unsafe { control_color_edit(handle, lparam as HWND, wparam as HDC) }
             {
+                return res;
+            }
+        }
+        WM_MEASUREITEM => {
+            if unsafe { crate::widgets::list_box_measure_item(handle, lparam) } {
+                return 1;
+            }
+        }
+        WM_DRAWITEM => {
+            if unsafe { crate::widgets::list_box_draw_item(lparam) } {
+                return 1;
+            }
+        }
+        WM_NOTIFY => {
+            if let Some(res) = unsafe { crate::widgets::button_custom_draw(lparam) } {
                 return res;
             }
         }
@@ -371,6 +389,7 @@ pub(crate) unsafe fn refresh_font(handle: HWND) -> Result<()> {
                 _ => lparam as _,
             };
             SendMessageW(hwnd, WM_SETFONT, hfont as _, 1);
+            crate::widgets::refresh_list_box_heights(hwnd);
             EnumChildWindows(hwnd, Some(enum_callback), lparam);
             1
         }
@@ -460,9 +479,10 @@ unsafe fn set_backdrop_impl(handle: HWND, backdrop: Backdrop) -> Result<()> {
 pub(crate) unsafe fn background_brush(handle: HWND) -> Result<HBRUSH> {
     unsafe {
         let backdrop = get_backdrop(GetAncestor(handle, GA_ROOT))?;
-        let black = !matches!(backdrop, Backdrop::None) || is_dark_mode_allowed_for_app();
-        let brush = if black {
+        let brush = if !matches!(backdrop, Backdrop::None) {
             GetStockObject(BLACK_BRUSH)
+        } else if is_dark_mode_allowed_for_app() {
+            dark_window_brush()
         } else {
             GetStockObject(WHITE_BRUSH)
         };

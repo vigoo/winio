@@ -2,7 +2,7 @@ use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender, ObservableVecEvent};
 use winio_handle::BorrowedContainer;
 use winio_primitive::{
-    Enable, Failable, Layoutable, Measurement, Point, Rect, Size, ToolTip, Visible,
+    Enable, Failable, Layoutable, ListBoxItem, Measurement, Point, Rect, Size, ToolTip, Visible,
 };
 
 use crate::{
@@ -68,6 +68,34 @@ impl ListBox {
     pub fn push(&mut self, s: impl AsRef<str>) -> Result<()> {
         let len = self.len()?;
         self.insert(len, s)
+    }
+
+    /// Insert a rich custom-rendered item at index `i`.
+    ///
+    /// [`ListBox::get`] continues to return [`ListBoxItem::text`], and items
+    /// with `!item.is_selectable()` (including section headers) cannot be
+    /// selected by the user or via [`ListBox::set_selected`].
+    pub fn insert_rich(&mut self, i: usize, item: &ListBoxItem) -> Result<()>;
+
+    /// Replace the item at index `i` with a rich custom-rendered item.
+    ///
+    /// If the replacement item is not selectable, any existing selection on row
+    /// `i` is cleared.
+    pub fn set_rich(&mut self, i: usize, item: &ListBoxItem) -> Result<()>;
+
+    /// Append a rich custom-rendered item to the end of the list.
+    pub fn push_rich(&mut self, item: &ListBoxItem) -> Result<()> {
+        let len = self.len()?;
+        self.insert_rich(len, item)
+    }
+
+    /// Clears all items, and appends the new rich items one by one.
+    pub fn set_rich_items(&mut self, items: impl IntoIterator<Item = ListBoxItem>) -> Result<()> {
+        self.clear()?;
+        for it in items {
+            self.push_rich(&it)?;
+        }
+        Ok(())
     }
 
     /// Clears all items, and appends the new items one by one.
@@ -137,6 +165,20 @@ pub enum ListBoxMessage {
         at: usize,
         /// The new value.
         value: String,
+    },
+    /// A rich element inserted.
+    InsertRich {
+        /// The insert position.
+        at: usize,
+        /// The rich item descriptor.
+        value: ListBoxItem,
+    },
+    /// A rich element replacing an existing row.
+    ReplaceRich {
+        /// The replace position.
+        at: usize,
+        /// The new rich item descriptor.
+        value: ListBoxItem,
     },
     /// The vector has been cleared.
     Clear,
@@ -210,6 +252,14 @@ impl Component for ListBox {
             }
             ListBoxMessage::Replace { at, value } => {
                 self.set(at, value)?;
+                Ok(true)
+            }
+            ListBoxMessage::InsertRich { at, value } => {
+                self.insert_rich(at, &value)?;
+                Ok(true)
+            }
+            ListBoxMessage::ReplaceRich { at, value } => {
+                self.set_rich(at, &value)?;
                 Ok(true)
             }
             ListBoxMessage::Clear => {

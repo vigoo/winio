@@ -38,7 +38,7 @@ base64 = "0.23"
 cookie = { workspace = true, optional = true }
 futures-channel = { workspace = true }
 futures-util = { workspace = true }
-image = { workspace = true, default-features = false }
+image = { workspace = true, default-features = false, features = ["png"] }
 inherit-methods-macro = { workspace = true }
 oneshot = { workspace = true, features = ["std", "async"] }
 rustix = { version = "1", features = ["time"] }

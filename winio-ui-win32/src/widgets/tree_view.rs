@@ -174,6 +174,7 @@ struct TreeViewShared {
     tree_hwnd: HWND,
     alive: Cell<bool>,
     programmatic: Cell<bool>,
+    applying_theme: Cell<bool>,
     drag_enabled: Cell<bool>,
     lazy_expanded: Cell<Option<TreeNodeId>>,
     model: RefCell<TreeModel>,
@@ -209,13 +210,8 @@ impl fmt::Debug for TreeViewShared {
     }
 }
 
-fn apply_tree_colors(tree_hwnd: HWND) {
+fn apply_tree_color_messages(tree_hwnd: HWND) {
     unsafe {
-        if is_dark_mode_allowed_for_app() {
-            SetWindowTheme(tree_hwnd, w!("DarkMode_Explorer"), null());
-        } else {
-            SetWindowTheme(tree_hwnd, w!("Explorer"), null());
-        }
         if let Ok(colors) = system_colors() {
             SendMessageW(
                 tree_hwnd,
@@ -237,6 +233,47 @@ fn apply_tree_colors(tree_hwnd: HWND) {
             );
         }
     }
+}
+
+fn apply_initial_tree_theme(tree_hwnd: HWND) {
+    let dark = is_dark_mode_allowed_for_app();
+    unsafe {
+        if dark {
+            SetWindowTheme(tree_hwnd, w!("DarkMode_Explorer"), null());
+        } else {
+            SetWindowTheme(tree_hwnd, w!("Explorer"), null());
+        }
+    }
+    apply_tree_color_messages(tree_hwnd);
+}
+
+/// Re-applies the Explorer/DarkMode_Explorer theme and `TVM_SET*COLOR`
+/// messages, guarded against re-entrancy because `SetWindowTheme` synchronously
+/// sends `WM_THEMECHANGED` back to `tree_hwnd`. Always re-applying the theme
+/// ensures `children_refresh_dark_mode` (which resets light-mode controls to
+/// `null()`) never strips `"Explorer"` styling from the tree.
+fn refresh_tree_theme(shared: &TreeViewShared) {
+    if shared.applying_theme.get() {
+        return;
+    }
+    struct ResetGuard<'a>(&'a Cell<bool>);
+    impl Drop for ResetGuard<'_> {
+        fn drop(&mut self) {
+            self.0.set(false);
+        }
+    }
+    shared.applying_theme.set(true);
+    let _guard = ResetGuard(&shared.applying_theme);
+
+    let dark = is_dark_mode_allowed_for_app();
+    unsafe {
+        if dark {
+            SetWindowTheme(shared.tree_hwnd, w!("DarkMode_Explorer"), null());
+        } else {
+            SetWindowTheme(shared.tree_hwnd, w!("Explorer"), null());
+        }
+    }
+    apply_tree_color_messages(shared.tree_hwnd);
 }
 
 unsafe fn hitem_to_node_id(tree_hwnd: HWND, hitem: HTREEITEM) -> Option<TreeNodeId> {
@@ -436,7 +473,7 @@ unsafe extern "system" fn host_wnd_proc(
 ) -> LRESULT {
     if let Some(shared) = unsafe { retain_shared(data) } {
         if !shared.alive.get() {
-            return 0;
+            return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
         }
         match msg {
             WM_SIZE => {
@@ -455,7 +492,11 @@ unsafe extern "system" fn host_wnd_proc(
                 }
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
-                apply_tree_colors(shared.tree_hwnd);
+                let res = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+                if shared.alive.get() {
+                    refresh_tree_theme(&shared);
+                }
+                return res;
             }
             WM_DPICHANGED_AFTERPARENT => {
                 let _ = rebuild_image_list(&shared);
@@ -610,11 +651,15 @@ unsafe extern "system" fn tree_wnd_proc(
 ) -> LRESULT {
     if let Some(shared) = unsafe { retain_shared(data) } {
         if !shared.alive.get() {
-            return 0;
+            return unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
         }
         match msg {
             WM_THEMECHANGED | WM_SETTINGCHANGE => {
-                apply_tree_colors(hwnd);
+                let res = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+                if shared.alive.get() {
+                    refresh_tree_theme(&shared);
+                }
+                return res;
             }
             WM_LBUTTONDOWN => {
                 let x = (lparam & 0xFFFF) as i16 as i32;
@@ -1015,13 +1060,14 @@ impl TreeView {
         )?;
         let tree_hwnd = tree.as_widget().as_win32();
         let host_hwnd = host.as_widget().as_win32();
-        apply_tree_colors(tree_hwnd);
+        apply_initial_tree_theme(tree_hwnd);
 
         let shared = Rc::new(TreeViewShared {
             host_hwnd,
             tree_hwnd,
             alive: Cell::new(true),
             programmatic: Cell::new(false),
+            applying_theme: Cell::new(false),
             drag_enabled: Cell::new(false),
             lazy_expanded: Cell::new(None),
             model: RefCell::new(TreeModel::new()),
@@ -1579,7 +1625,6 @@ impl TreeView {
 
 impl Drop for TreeView {
     fn drop(&mut self) {
-        self.shared.alive.set(false);
         cancel_drag(&self.shared, true);
         unsafe {
             SendMessageW(
@@ -1595,6 +1640,34 @@ impl Drop for TreeView {
                 SUBCLASS_ID,
             );
         }
+        self.shared.alive.set(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{App, Window};
+
+    #[test]
+    fn theme_and_setting_change_do_not_recurse() {
+        let app = App::new().expect("win32 app");
+        app.block_on(async {
+            let window = Window::new().expect("window");
+            let tree = TreeView::new(&window).expect("tree view");
+
+            unsafe {
+                SendMessageW(tree.shared.tree_hwnd, WM_THEMECHANGED, 0, 0);
+                SendMessageW(tree.shared.tree_hwnd, WM_SETTINGCHANGE, 0, 0);
+                SendMessageW(tree.shared.host_hwnd, WM_THEMECHANGED, 0, 0);
+                SendMessageW(tree.shared.host_hwnd, WM_SETTINGCHANGE, 0, 0);
+                winio_ui_windows_common::children_refresh_dark_mode(
+                    window.as_container().as_win32(),
+                    0,
+                );
+            }
+            assert!(!tree.shared.applying_theme.get());
+        });
     }
 }
 

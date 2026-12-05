@@ -17,9 +17,10 @@ use windows_sys::Win32::{
     Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromWindow},
     UI::{
         HiDpi::GetDpiForWindow,
-        Input::KeyboardAndMouse::{EnableWindow, SetActiveWindow},
+        Input::KeyboardAndMouse::{EnableWindow, GetActiveWindow, SetActiveWindow},
         WindowsAndMessaging::{
-            GWLP_HWNDPARENT, GetClientRect, GetWindowRect, IsWindow, SetForegroundWindow,
+            GWLP_HWNDPARENT, GetClientRect, GetWindowRect, IsWindow, IsWindowVisible,
+            SetForegroundWindow,
         },
     },
 };
@@ -42,6 +43,7 @@ use crate::{
 
 thread_local! {
     static MODAL_OWNER_COUNTS: RefCell<HashMap<HWND, usize>> = RefCell::new(HashMap::new());
+    static DIALOG_HWNDS: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
 }
 
 fn acquire_modal_owner(owner: HWND) {
@@ -278,6 +280,7 @@ impl Dialog {
                 .forget();
         }
         let theme_watcher = ColorThemeWatcher::new()?;
+        DIALOG_HWNDS.with_borrow_mut(|v| v.push(hwnd));
 
         Ok(Self {
             on_size,
@@ -395,6 +398,11 @@ impl Dialog {
         self.handle.SetTitle(&HSTRING::from(s.as_ref()))
     }
 
+    pub fn grab_png(&mut self, path: &std::path::Path) -> Result<bool> {
+        let hwnd = self.app_window.Id()?.Value as usize as HWND;
+        unsafe { winio_ui_windows_common::grab_hwnd_png(hwnd, path) }
+    }
+
     pub fn set_default_button(&mut self, button: Option<BorrowedWidget<'_>>) -> Result<()> {
         let weak = match button {
             Some(btn) => btn
@@ -483,6 +491,10 @@ impl Dialog {
 
 impl Drop for Dialog {
     fn drop(&mut self) {
+        if let Ok(id) = self.app_window.Id() {
+            let hwnd = id.Value as usize as HWND;
+            DIALOG_HWNDS.with_borrow_mut(|v| v.retain(|&h| h != hwnd));
+        }
         ROOT_WINDOWS.with_borrow_mut(|map| {
             map.retain(|w| w != &self.handle);
         });
@@ -501,5 +513,25 @@ impl AsWindow for Dialog {
 impl AsContainer for Dialog {
     fn as_container(&self) -> BorrowedContainer<'_> {
         BorrowedContainer::winui(&self.canvas)
+    }
+}
+
+pub fn app_grab_active_dialog_png(path: &std::path::Path) -> Result<bool> {
+    let active = unsafe { GetActiveWindow() };
+    let target = DIALOG_HWNDS.with_borrow(|list| {
+        if !active.is_null()
+            && list.contains(&active)
+            && unsafe { IsWindow(active) != 0 && IsWindowVisible(active) != 0 }
+        {
+            return Some(active);
+        }
+        list.iter()
+            .rev()
+            .copied()
+            .find(|&hwnd| unsafe { IsWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 })
+    });
+    match target {
+        Some(hwnd) => unsafe { winio_ui_windows_common::grab_hwnd_png(hwnd, path) },
+        None => Ok(false),
     }
 }

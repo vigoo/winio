@@ -7,6 +7,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QWidget>
+#include <cstdint>
 #include <memory>
 
 using QtCheckState = Qt::CheckState;
@@ -20,6 +21,8 @@ std::unique_ptr<QPushButton> new_push_button(QWidget *parent);
 std::unique_ptr<QPushButton> new_toggle_button(QWidget *parent);
 std::unique_ptr<QCheckBox> new_check_box(QWidget *parent);
 std::unique_ptr<QRadioButton> new_radio_button(QWidget *parent);
+
+void push_button_set_style(QPushButton &w, std::uint8_t style);
 
 void push_button_connect_clicked(QAbstractButton &w,
                                  callback_fn_t<void()> callback,

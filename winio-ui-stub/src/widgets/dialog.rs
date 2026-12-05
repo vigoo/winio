@@ -56,6 +56,10 @@ impl Dialog {
 
     pub fn set_text(&mut self, s: impl AsRef<str>) -> Result<()>;
 
+    pub fn grab_png(&mut self, _path: &std::path::Path) -> Result<bool> {
+        Ok(false)
+    }
+
     pub fn set_default_button(&mut self, button: Option<BorrowedWidget<'_>>) -> Result<()> {
         let mut rec = self.handle.record.borrow_mut();
         let WidgetExtra::Dialog(d) = &mut rec.extra else {

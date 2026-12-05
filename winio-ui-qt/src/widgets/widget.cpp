@@ -2,7 +2,9 @@
 #include <QApplication>
 #include <QColor>
 #include <QCursor>
+#include <QDialog>
 #include <QPalette>
+#include <QPixmap>
 
 static std::uint32_t pack_rgba(QColor const &c) noexcept {
     QColor rgb = c.toRgb();
@@ -104,3 +106,35 @@ void widget_set_mouse_capture(QWidget &w, bool capture) {
 }
 
 void widget_set_focus(QWidget &w) { w.setFocus(); }
+
+bool widget_grab_png(QWidget &w, rust::Str path) {
+    QPixmap pix = w.grab();
+    if (pix.isNull()) {
+        return false;
+    }
+    return pix.save(
+        QString::fromUtf8(path.data(), static_cast<int>(path.size())), "PNG");
+}
+
+bool app_grab_active_dialog_png(rust::Str path) {
+    QWidget *target = QApplication::activeModalWidget();
+    if (!target) {
+        const auto widgets = QApplication::topLevelWidgets();
+        for (auto it = widgets.rbegin(); it != widgets.rend(); ++it) {
+            if (auto *dlg = qobject_cast<QDialog *>(*it);
+                dlg && dlg->isVisible()) {
+                target = dlg;
+                break;
+            }
+        }
+    }
+    if (!target) {
+        return false;
+    }
+    QPixmap pix = target->grab();
+    if (pix.isNull()) {
+        return false;
+    }
+    return pix.save(
+        QString::fromUtf8(path.data(), static_cast<int>(path.size())), "PNG");
+}

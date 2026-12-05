@@ -21,6 +21,7 @@ pub struct ToggleButton {
     button: MUXC::Primitives::ToggleButton,
     image: MUXC::Image,
     text: MUXC::TextBlock,
+    default_background: Option<winui3::Microsoft::UI::Xaml::Media::Brush>,
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -56,6 +57,7 @@ impl ToggleButton {
             button,
             image,
             text,
+            default_background: None,
         })
     }
 
@@ -113,6 +115,10 @@ impl ToggleButton {
         }
         self.update_icon_opacity()?;
         Ok(())
+    }
+
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        crate::widgets::apply_button_style(&self.button, style, &mut self.default_background)
     }
 
     pub fn is_checked(&self) -> Result<bool> {

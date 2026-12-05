@@ -54,8 +54,10 @@ impl<'a, E> StackPanel<'a, E> {
             let measurement = child.child_measure()?;
             let preferred_size = measurement.preferred;
             let mut style = Style::default();
+            let h_margin = child.margin.horizontal();
+            let v_margin = child.margin.vertical();
             style.size.width = match child.width {
-                Some(w) => length(w as f32),
+                Some(w) => length((w + h_margin) as f32),
                 None => match (self.orient, child.halign, child.grow) {
                     (Orient::Vertical, HAlign::Stretch, _) => percent(1.0f32),
                     (Orient::Horizontal, _, true) => auto(),
@@ -63,7 +65,7 @@ impl<'a, E> StackPanel<'a, E> {
                 },
             };
             style.size.height = match child.height {
-                Some(h) => length(h as f32),
+                Some(h) => length((h + v_margin) as f32),
                 None => match (self.orient, child.valign, child.grow) {
                     (Orient::Horizontal, VAlign::Stretch, _) => percent(1.0f32),
                     (Orient::Vertical, _, true) => auto(),
@@ -72,11 +74,11 @@ impl<'a, E> StackPanel<'a, E> {
             };
             let min_size = measurement.minimum;
             style.min_size.width = match child.min_width {
-                Some(w) => length(w as f32),
+                Some(w) => length((w + h_margin) as f32),
                 None => length(min_size.width as f32),
             };
             style.min_size.height = match child.min_height {
-                Some(h) => length(h as f32),
+                Some(h) => length((h + v_margin) as f32),
                 None => length(min_size.height as f32),
             };
             match self.orient {

@@ -6,3 +6,10 @@ jni::bind_java_type! {
         fn get_column_index(column_name: JString) -> jint,
     }
 }
+
+jni::bind_java_type! {
+    pub DataSetObserver => android.database.DataSetObserver,
+    methods {
+        fn on_changed(),
+    }
+}

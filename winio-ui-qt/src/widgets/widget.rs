@@ -8,6 +8,20 @@ use compio_log::error;
 use cxx::{ExternType, UniquePtr, memory::UniquePtrTarget, type_id};
 pub(crate) use ffi::widget_weak;
 pub use ffi::{QWidget, is_dark, qt_system_palette};
+
+pub(crate) fn widget_grab_png(w: Pin<&mut QWidget>, path: &std::path::Path) -> Result<bool> {
+    let Some(path) = path.to_str() else {
+        return Ok(false);
+    };
+    Ok(ffi::widget_grab_png(w, path)?)
+}
+
+pub fn app_grab_active_dialog_png(path: &std::path::Path) -> Result<bool> {
+    let Some(path) = path.to_str() else {
+        return Ok(false);
+    };
+    Ok(ffi::app_grab_active_dialog_png(path)?)
+}
 use inherit_methods_macro::inherit_methods;
 use winio_handle::{AsContainer, AsWidget, BorrowedContainer, BorrowedWidget};
 use winio_primitive::{Color, CursorShape, Measurement, Point, Size, SystemColors};
@@ -345,6 +359,8 @@ mod ffi {
         fn widget_set_cursor(w: Pin<&mut QWidget>, shape: i32) -> Result<()>;
         fn widget_set_mouse_capture(w: Pin<&mut QWidget>, capture: bool) -> Result<()>;
         fn widget_set_focus(w: Pin<&mut QWidget>) -> Result<()>;
+        fn widget_grab_png(w: Pin<&mut QWidget>, path: &str) -> Result<bool>;
+        fn app_grab_active_dialog_png(path: &str) -> Result<bool>;
 
         fn isNull(self: &QWidgetPointer) -> bool;
 

@@ -18,8 +18,10 @@ const DISABLED_OPACITY: f64 = 0.4;
 pub struct Button {
     on_click: SendWrapper<Rc<Callback>>,
     handle: Widget,
+    button: MUXC::Button,
     image: MUXC::Image,
     text: MUXC::TextBlock,
+    default_background: Option<winui3::Microsoft::UI::Xaml::Media::Brush>,
 }
 
 #[inherit_methods(from = "self.handle")]
@@ -52,8 +54,10 @@ impl Button {
         Ok(Self {
             on_click,
             handle: Widget::new(parent, button.cast()?)?,
+            button,
             image,
             text,
+            default_background: None,
         })
     }
 
@@ -113,6 +117,10 @@ impl Button {
         Ok(())
     }
 
+    pub fn set_style(&mut self, style: winio_primitive::ButtonStyle) -> Result<()> {
+        apply_button_style(&self.button, style, &mut self.default_background)
+    }
+
     fn update_icon_opacity(&self) -> Result<()> {
         self.image.SetOpacity(if self.handle.is_enabled()? {
             1.0
@@ -128,3 +136,109 @@ impl Button {
 }
 
 winio_handle::impl_as_widget!(Button, handle);
+
+pub(crate) fn apply_button_style(
+    ctrl: &impl windows_core::Interface,
+    style: winio_primitive::ButtonStyle,
+    default_background: &mut Option<winui3::Microsoft::UI::Xaml::Media::Brush>,
+) -> Result<()> {
+    use winio_primitive::ButtonStyle;
+    use winui3::Microsoft::UI::Xaml::{Controls::Control, Media::SolidColorBrush, Thickness};
+
+    let ctrl = ctrl.cast::<Control>()?;
+    if default_background.is_none() {
+        *default_background = ctrl.Background().ok();
+    }
+    match style {
+        ButtonStyle::Standard => {
+            if let Some(bg) = default_background.as_ref() {
+                ctrl.SetBackground(bg)?;
+            }
+            ctrl.SetPadding(Thickness {
+                Left: 11.0,
+                Top: 5.0,
+                Right: 11.0,
+                Bottom: 6.0,
+            })?;
+            ctrl.SetBorderThickness(Thickness {
+                Left: 1.0,
+                Top: 1.0,
+                Right: 1.0,
+                Bottom: 1.0,
+            })?;
+        }
+        ButtonStyle::Tool => {
+            let transparent = SolidColorBrush::CreateInstanceWithColor(windows::UI::Color {
+                A: 0,
+                R: 0,
+                G: 0,
+                B: 0,
+            })?;
+            ctrl.SetBackground(&transparent)?;
+            ctrl.SetBorderThickness(Thickness {
+                Left: 0.0,
+                Top: 0.0,
+                Right: 0.0,
+                Bottom: 0.0,
+            })?;
+            ctrl.SetPadding(Thickness {
+                Left: 6.0,
+                Top: 2.0,
+                Right: 6.0,
+                Bottom: 2.0,
+            })?;
+        }
+        ButtonStyle::Compact => {
+            if let Some(bg) = default_background.as_ref() {
+                ctrl.SetBackground(bg)?;
+            }
+            ctrl.SetBorderThickness(Thickness {
+                Left: 1.0,
+                Top: 1.0,
+                Right: 1.0,
+                Bottom: 1.0,
+            })?;
+            ctrl.SetPadding(Thickness {
+                Left: 8.0,
+                Top: 2.0,
+                Right: 8.0,
+                Bottom: 2.0,
+            })?;
+        }
+        ButtonStyle::SegmentLeft | ButtonStyle::SegmentMiddle => {
+            if let Some(bg) = default_background.as_ref() {
+                ctrl.SetBackground(bg)?;
+            }
+            ctrl.SetBorderThickness(Thickness {
+                Left: 1.0,
+                Top: 1.0,
+                Right: 0.0,
+                Bottom: 1.0,
+            })?;
+            ctrl.SetPadding(Thickness {
+                Left: 9.0,
+                Top: 2.0,
+                Right: 9.0,
+                Bottom: 2.0,
+            })?;
+        }
+        ButtonStyle::SegmentRight => {
+            if let Some(bg) = default_background.as_ref() {
+                ctrl.SetBackground(bg)?;
+            }
+            ctrl.SetBorderThickness(Thickness {
+                Left: 1.0,
+                Top: 1.0,
+                Right: 1.0,
+                Bottom: 1.0,
+            })?;
+            ctrl.SetPadding(Thickness {
+                Left: 9.0,
+                Top: 2.0,
+                Right: 9.0,
+                Bottom: 2.0,
+            })?;
+        }
+    }
+    Ok(())
+}

@@ -2,7 +2,8 @@ use inherit_methods_macro::inherit_methods;
 use winio_elm::{Component, ComponentSender};
 use winio_handle::BorrowedContainer;
 use winio_primitive::{
-    Enable, Failable, Layoutable, Measurement, Point, Rect, Size, TextWidget, ToolTip, Visible,
+    ButtonStyle, Enable, Failable, Layoutable, Measurement, Point, Rect, Size, TextWidget, ToolTip,
+    Visible,
 };
 
 use crate::{
@@ -41,6 +42,26 @@ impl Button {
     /// If `icon` is `None`, the icon is removed.
     pub fn set_icon(&mut self, icon: Option<&Image>) -> Result<()> {
         self.widget.set_icon(icon.map(|icon| &icon.0))
+    }
+
+    /// Set the visual presentation style of the button (standard dialog button,
+    /// flat toolbar button, compact pill, or connected segmented control item).
+    ///
+    /// ## Platform specific
+    ///
+    /// * Qt: Renders `Tool` with native `QStyle::CC_ToolButton` auto-raise and
+    ///   `Compact`/`Segment*` with palette-aware pills and connected segments.
+    /// * GTK: Applies `.flat` for `Tool` and compact/segmented CSS classes for
+    ///   `Compact` and `Segment*`.
+    /// * Win32: Custom-draws `Tool`, `Compact`, and `Segment*` with theme and
+    ///   dark-mode colors.
+    /// * WinUI: Adjusts border thickness, background, and padding for `Tool`,
+    ///   `Compact`, and `Segment*`.
+    /// * AppKit: Configures `NSBezelStyle` and hover-only borders.
+    /// * UIKit / Android: Applies compact background styling for `Tool`,
+    ///   `Compact`, and `Segment*`.
+    pub fn set_style(&mut self, style: ButtonStyle) -> Result<()> {
+        self.widget.set_style(style)
     }
 }
 
@@ -93,6 +114,8 @@ pub enum ButtonMessage {
     SetTooltip(String),
     /// Set the text.
     SetText(String),
+    /// Set the visual presentation style.
+    SetStyle(ButtonStyle),
 }
 
 impl Component for Button {
@@ -137,6 +160,10 @@ impl Component for Button {
             }
             ButtonMessage::SetText(text) => {
                 self.set_text(text)?;
+                Ok(true)
+            }
+            ButtonMessage::SetStyle(style) => {
+                self.set_style(style)?;
                 Ok(true)
             }
         }
