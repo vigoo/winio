@@ -679,31 +679,33 @@ define_class! {
     impl WinioOutlineView {
         #[unsafe(method_id(menuForEvent:))]
         unsafe fn menuForEvent(&self, event: &NSEvent) -> Option<Retained<NSMenu>> {
-            if !self.ivars().shared.alive.get() {
-                return None;
-            }
-            let win_pt = event.locationInWindow();
-            let outline_pt = self.convertPoint_fromView(win_pt, None);
-            let row = self.rowAtPoint(outline_pt);
-            let hit = if row >= 0 {
-                self.itemAtRow(row).and_then(|item| node_id_from_item(&item))
-            } else {
-                None
-            };
-            let pos = if let Some(scroll) = self.enclosingScrollView() {
-                let scroll_pt = scroll.convertPoint_fromView(win_pt, None);
-                if scroll.isFlipped() {
-                    from_cgpoint(scroll_pt)
-                } else {
-                    transform_cgpoint(from_cgsize(scroll.bounds().size), scroll_pt)
+            (|| -> Option<Retained<NSMenu>> {
+                if !self.ivars().shared.alive.get() {
+                    return None;
                 }
-            } else {
-                Point::new(outline_pt.x, outline_pt.y)
-            };
-            let _keep_alive = self.retain();
-            let shared = self.ivars().shared.clone();
-            shared.on_context_menu.signal::<GlobalRuntime>((hit, pos));
-            None
+                let win_pt = event.locationInWindow();
+                let outline_pt = self.convertPoint_fromView(win_pt, None);
+                let row = self.rowAtPoint(outline_pt);
+                let hit = if row >= 0 {
+                    self.itemAtRow(row).and_then(|item| node_id_from_item(&item))
+                } else {
+                    None
+                };
+                let pos = if let Some(scroll) = self.enclosingScrollView() {
+                    let scroll_pt = scroll.convertPoint_fromView(win_pt, None);
+                    if scroll.isFlipped() {
+                        from_cgpoint(scroll_pt)
+                    } else {
+                        transform_cgpoint(from_cgsize(scroll.bounds().size), scroll_pt)
+                    }
+                } else {
+                    Point::new(outline_pt.x, outline_pt.y)
+                };
+                let _keep_alive = self.retain();
+                let shared = self.ivars().shared.clone();
+                shared.on_context_menu.signal::<GlobalRuntime>((hit, pos));
+                None
+            })()
         }
 
         #[unsafe(method(keyDown:))]
@@ -832,14 +834,16 @@ define_class! {
             _outline_view: &NSOutlineView,
             item: &AnyObject,
         ) -> bool {
-            let Some(id) = node_id_from_item(item) else {
-                return false;
-            };
-            let model = self.ivars().shared.model.borrow();
-            model
-                .nodes
-                .get(&id)
-                .is_some_and(|n| n.expandable || !n.children.is_empty())
+            (|| -> bool {
+                let Some(id) = node_id_from_item(item) else {
+                    return false;
+                };
+                let model = self.ivars().shared.model.borrow();
+                model
+                    .nodes
+                    .get(&id)
+                    .is_some_and(|n| n.expandable || !n.children.is_empty())
+            })()
         }
 
         #[unsafe(method_id(outlineView:pasteboardWriterForItem:))]
@@ -848,17 +852,19 @@ define_class! {
             _outline_view: &NSOutlineView,
             item: &AnyObject,
         ) -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
-            if !self.ivars().shared.drag_enabled.get() {
-                return None;
-            }
-            let id = node_id_from_item(item)?;
-            let allowed = (self.ivars().shared.can_drag.borrow())(id);
-            if !allowed {
-                return None;
-            }
-            let pb_item = NSPasteboardItem::new();
-            pb_item.setString_forType(&NSString::from_str(&id.0.to_string()), tree_node_uti());
-            Some(ProtocolObject::from_retained(pb_item))
+            (|| -> Option<Retained<ProtocolObject<dyn NSPasteboardWriting>>> {
+                if !self.ivars().shared.drag_enabled.get() {
+                    return None;
+                }
+                let id = node_id_from_item(item)?;
+                let allowed = (self.ivars().shared.can_drag.borrow())(id);
+                if !allowed {
+                    return None;
+                }
+                let pb_item = NSPasteboardItem::new();
+                pb_item.setString_forType(&NSString::from_str(&id.0.to_string()), tree_node_uti());
+                Some(ProtocolObject::from_retained(pb_item))
+            })()
         }
 
         #[unsafe(method(outlineView:validateDrop:proposedItem:proposedChildIndex:))]
@@ -906,36 +912,38 @@ define_class! {
             item: Option<&AnyObject>,
             index: NSInteger,
         ) -> bool {
-            if !self.ivars().shared.alive.get() || !self.ivars().shared.drag_enabled.get() {
-                return false;
-            }
-            let is_same_view = info.draggingSource().is_some_and(|src| {
-                std::ptr::eq(
-                    Retained::as_ptr(&src).cast::<AnyObject>(),
-                    (outline_view as *const NSOutlineView).cast::<AnyObject>(),
-                )
-            });
-            if !is_same_view {
-                return false;
-            }
-            let Some(source) = source_from_dragging_info(info) else {
-                return false;
-            };
-            let parent = item.and_then(node_id_from_item);
-            let proposal = self
-                .ivars()
-                .shared
-                .model
-                .borrow()
-                .proposal_for_drop(source, parent, index);
-            let _keep_alive = self.retain();
-            let shared = self.ivars().shared.clone();
-            if (shared.can_drop.borrow())(proposal) {
-                shared.on_drop.signal::<GlobalRuntime>(proposal);
-                true
-            } else {
-                false
-            }
+            (|| -> bool {
+                if !self.ivars().shared.alive.get() || !self.ivars().shared.drag_enabled.get() {
+                    return false;
+                }
+                let is_same_view = info.draggingSource().is_some_and(|src| {
+                    std::ptr::eq(
+                        Retained::as_ptr(&src).cast::<AnyObject>(),
+                        (outline_view as *const NSOutlineView).cast::<AnyObject>(),
+                    )
+                });
+                if !is_same_view {
+                    return false;
+                }
+                let Some(source) = source_from_dragging_info(info) else {
+                    return false;
+                };
+                let parent = item.and_then(node_id_from_item);
+                let proposal = self
+                    .ivars()
+                    .shared
+                    .model
+                    .borrow()
+                    .proposal_for_drop(source, parent, index);
+                let _keep_alive = self.retain();
+                let shared = self.ivars().shared.clone();
+                if (shared.can_drop.borrow())(proposal) {
+                    shared.on_drop.signal::<GlobalRuntime>(proposal);
+                    true
+                } else {
+                    false
+                }
+            })()
         }
     }
 
@@ -948,49 +956,51 @@ define_class! {
             table_column: Option<&NSTableColumn>,
             item: &AnyObject,
         ) -> Option<Retained<NSView>> {
-            let id = node_id_from_item(item)?;
-            let (text, icon) = {
-                let model = self.ivars().shared.model.borrow();
-                let node = model.nodes.get(&id)?;
-                (node.text.clone(), node.icon.clone())
-            };
-            let mtm = MainThreadMarker::from(outline_view);
-            let col_w = table_column
-                .map(|c| c.width())
-                .unwrap_or_else(|| outline_view.bounds().size.width)
-                .max(80.0);
-            let cell = NSTableCellView::new(mtm);
-            cell.setFrame(NSRect::new(
-                objc2_foundation::NSPoint::new(0.0, 0.0),
-                objc2_foundation::NSSize::new(col_w, 18.0),
-            ));
-            cell.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-            let mut text_x = 4.0;
-            if let Some(icon) = icon {
-                let image_view = NSImageView::new(mtm);
-                image_view.setImage(Some(&icon));
-                image_view.setFrame(NSRect::new(
-                    objc2_foundation::NSPoint::new(2.0, 1.0),
-                    objc2_foundation::NSSize::new(16.0, 16.0),
+            (|| -> Option<Retained<NSView>> {
+                let id = node_id_from_item(item)?;
+                let (text, icon) = {
+                    let model = self.ivars().shared.model.borrow();
+                    let node = model.nodes.get(&id)?;
+                    (node.text.clone(), node.icon.clone())
+                };
+                let mtm = MainThreadMarker::from(outline_view);
+                let col_w = table_column
+                    .map(|c| c.width())
+                    .unwrap_or_else(|| outline_view.bounds().size.width)
+                    .max(80.0);
+                let cell = NSTableCellView::new(mtm);
+                cell.setFrame(NSRect::new(
+                    objc2_foundation::NSPoint::new(0.0, 0.0),
+                    objc2_foundation::NSSize::new(col_w, 18.0),
                 ));
-                cell.addSubview(&image_view);
-                unsafe { cell.setImageView(Some(&image_view)) };
-                text_x = 22.0;
-            }
-            let tf = NSTextField::new(mtm);
-            tf.setBezeled(false);
-            tf.setDrawsBackground(false);
-            tf.setEditable(false);
-            tf.setSelectable(false);
-            tf.setStringValue(&NSString::from_str(&text));
-            tf.setFrame(NSRect::new(
-                objc2_foundation::NSPoint::new(text_x, 0.0),
-                objc2_foundation::NSSize::new((col_w - text_x).max(0.0), 18.0),
-            ));
-            tf.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
-            cell.addSubview(&tf);
-            unsafe { cell.setTextField(Some(&tf)) };
-            Some(unsafe { Retained::cast_unchecked(cell) })
+                cell.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+                let mut text_x = 4.0;
+                if let Some(icon) = icon {
+                    let image_view = NSImageView::new(mtm);
+                    image_view.setImage(Some(&icon));
+                    image_view.setFrame(NSRect::new(
+                        objc2_foundation::NSPoint::new(2.0, 1.0),
+                        objc2_foundation::NSSize::new(16.0, 16.0),
+                    ));
+                    cell.addSubview(&image_view);
+                    unsafe { cell.setImageView(Some(&image_view)) };
+                    text_x = 22.0;
+                }
+                let tf = NSTextField::new(mtm);
+                tf.setBezeled(false);
+                tf.setDrawsBackground(false);
+                tf.setEditable(false);
+                tf.setSelectable(false);
+                tf.setStringValue(&NSString::from_str(&text));
+                tf.setFrame(NSRect::new(
+                    objc2_foundation::NSPoint::new(text_x, 0.0),
+                    objc2_foundation::NSSize::new((col_w - text_x).max(0.0), 18.0),
+                ));
+                tf.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
+                cell.addSubview(&tf);
+                unsafe { cell.setTextField(Some(&tf)) };
+                Some(unsafe { Retained::cast_unchecked(cell) })
+            })()
         }
 
         #[unsafe(method(outlineViewSelectionDidChange:))]

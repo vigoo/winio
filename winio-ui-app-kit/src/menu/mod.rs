@@ -334,6 +334,7 @@ impl MenuItemBase {
                 StandardMenuItem::Minimize => Some(sel!(performMiniaturize:)),
                 StandardMenuItem::Zoom => Some(sel!(performZoom:)),
                 StandardMenuItem::Preferences => None,
+                _ => None,
             };
             if let Some(selector) = selector {
                 self.inner.setTarget(None);

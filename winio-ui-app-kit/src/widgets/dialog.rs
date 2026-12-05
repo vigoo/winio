@@ -52,45 +52,47 @@ define_class! {
 
         #[unsafe(method(performKeyEquivalent:))]
         unsafe fn performKeyEquivalent(&self, event: &NSEvent) -> bool {
-            let _keep_alive = self.retain();
-            let mods = event.modifierFlags();
-            let has_shortcut_mod = mods.intersects(
-                NSEventModifierFlags::Command
-                    | NSEventModifierFlags::Control
-                    | NSEventModifierFlags::Option,
-            );
-            if !has_shortcut_mod
-                && let Some(chars) = event.charactersIgnoringModifiers()
-            {
-                let s = from_nsstring(&chars);
-                if s == "\r" || s == "\x03" {
-                    let default_btn = self
-                        .ivars()
-                        .default_button
-                        .borrow()
-                        .as_ref()
-                        .and_then(Weak::load);
-                    let default_enabled = default_btn.as_ref().is_none_or(|b| b.isEnabled());
-                    let first = self.firstResponder();
-                    let in_multiline = first
-                        .as_ref()
-                        .and_then(|r| r.downcast_ref::<NSTextView>())
-                        .is_some_and(|tv| !tv.isFieldEditor());
-                    let in_other_button = first
-                        .as_ref()
-                        .and_then(|r| r.downcast_ref::<NSButton>())
-                        .is_some_and(|btn| {
-                            default_btn
-                                .as_ref()
-                                .is_none_or(|def| !std::ptr::eq(&**def, btn))
-                        });
-                    if default_enabled && !in_multiline && !in_other_button {
-                        self.ivars().on_accept.clone().signal::<GlobalRuntime>(());
-                        return true;
+            (|| -> bool {
+                let _keep_alive = self.retain();
+                let mods = event.modifierFlags();
+                let has_shortcut_mod = mods.intersects(
+                    NSEventModifierFlags::Command
+                        | NSEventModifierFlags::Control
+                        | NSEventModifierFlags::Option,
+                );
+                if !has_shortcut_mod
+                    && let Some(chars) = event.charactersIgnoringModifiers()
+                {
+                    let s = from_nsstring(&chars);
+                    if s == "\r" || s == "\x03" {
+                        let default_btn = self
+                            .ivars()
+                            .default_button
+                            .borrow()
+                            .as_ref()
+                            .and_then(Weak::load);
+                        let default_enabled = default_btn.as_ref().is_none_or(|b| b.isEnabled());
+                        let first = self.firstResponder();
+                        let in_multiline = first
+                            .as_ref()
+                            .and_then(|r| r.downcast_ref::<NSTextView>())
+                            .is_some_and(|tv| !tv.isFieldEditor());
+                        let in_other_button = first
+                            .as_ref()
+                            .and_then(|r| r.downcast_ref::<NSButton>())
+                            .is_some_and(|btn| {
+                                default_btn
+                                    .as_ref()
+                                    .is_none_or(|def| !std::ptr::eq(&**def, btn))
+                            });
+                        if default_enabled && !in_multiline && !in_other_button {
+                            self.ivars().on_accept.clone().signal::<GlobalRuntime>(());
+                            return true;
+                        }
                     }
                 }
-            }
-            unsafe { msg_send![super(self), performKeyEquivalent: event] }
+                unsafe { msg_send![super(self), performKeyEquivalent: event] }
+            })()
         }
     }
 }
@@ -206,7 +208,7 @@ impl Dialog {
         sheet: bool,
     ) -> Result<Self> {
         let mtm = MainThreadMarker::new().ok_or(Error::NotMainThread)?;
-        let owner_weak = owner.map(|w| Weak::new(w.as_app_kit()));
+        let owner_weak = owner.map(|w| Weak::new(&**w.as_app_kit()));
         let on_cancel = Rc::new(Callback::new());
         let on_accept = Rc::new(Callback::new());
         let default_button = Rc::new(RefCell::new(None));
